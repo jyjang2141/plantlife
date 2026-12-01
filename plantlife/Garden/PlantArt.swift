@@ -115,9 +115,10 @@ struct PlantSprite: View {
 
 extension PlantSprite {
     /// A garden plant as it looks now, or at another of its stages.
-    init(plant: GardenPlant, stage: GrowthStage? = nil, droopy: Bool = false, size: CGFloat = 100, holes: Int = 0) {
+    init(plant: GardenPlant, stage: GrowthStage? = nil, droopy: Bool = false, dead: Bool = false,
+         size: CGFloat = 100, holes: Int = 0) {
         self.init(species: plant.species, stage: stage ?? plant.stage, flowerColor: plant.flowerColor,
-                  droopy: droopy, size: size, holes: holes)
+                  droopy: droopy, dead: dead, size: size, holes: holes)
     }
 }
 

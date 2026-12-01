@@ -25,8 +25,8 @@ struct GardenPlantDetailView: View {
     /// A helper bug (ladybug, bee, butterfly) the kid dragged off; asks "are you sure?".
     @State private var helperToRemove: BugKind?
     @State private var notice: String?
-    /// A notice that stays up for 10 seconds instead of 4 (the "enough water" warning).
-    @State private var longNotice: String?
+    /// The notice is a warning (too much water, or the plant died), not good news.
+    @State private var noticeIsWarning = false
     @State private var canPoint: CGPoint?
     @State private var isWatering = false
     @State private var wateringProgress = 0.0
@@ -50,7 +50,7 @@ struct GardenPlantDetailView: View {
                             header(now: timeline.date, careHeight: viewport.size.height * 0.73)
                                 .zIndex(1)   // a dragged bug stays on top of the cards below
                             growthCard
-                            bugsCard(now: timeline.date)
+                            if !plant.isDead { bugsCard(now: timeline.date) }
                             if let needs = journalEntry?.info?.needs { needsCard(needs) }
                             statsCard
                             actions
@@ -93,29 +93,13 @@ struct GardenPlantDetailView: View {
             }
             .task(id: isWatering) {
                 guard isWatering else { return }
-                // Not thirsty: the can still pours, but the plant doesn't need it.
-                if !plant.isThirsty() {
-                    try? await Task.sleep(for: .milliseconds(600))
-                    guard !Task.isCancelled, isWatering else { return }
-                    let warning = "\(plant.displayName) has had enough water. Too much water can drown its roots! Thirsty again in \(timeLeft(now: .now))."
-                    longNotice = warning
-                    withAnimation { notice = warning }
-                    return
-                }
-                while !Task.isCancelled && plant.isThirsty() {
+                while !Task.isCancelled && !plant.isDead {
                     do { try await Task.sleep(for: .milliseconds(100)) }
                     catch { return }
                     guard !Task.isCancelled else { return }
                     wateringProgress = min(1, wateringProgress + 0.025)
                     if wateringProgress >= 1 {
-                        withAnimation {
-                            plant.water()
-                            notice = "A lovely drink! Your plant feels better."
-                        }
-                        try? context.save()
-                        isWatering = false
-                        wateringProgress = 0
-                        canPoint = nil
+                        waterPlant()
                         return
                     }
                 }
@@ -155,9 +139,9 @@ struct GardenPlantDetailView: View {
             plantCare(now: now, thirsty: thirsty, height: careHeight)
 
             if let notice {
-                Label(notice, systemImage: "checkmark.circle.fill")
+                Label(notice, systemImage: noticeIsWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.leaf)
+                    .foregroundStyle(noticeIsWarning ? .orange : Theme.leaf)
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
             }
@@ -169,13 +153,23 @@ struct GardenPlantDetailView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if thirsty {
+            if let cause = plant.causeOfDeath {
+                VStack(spacing: 4) {
+                    Label("\(plant.displayName) has died", systemImage: "leaf.fill")
+                        .font(.headline)
+                        .foregroundStyle(.brown)
+                    Text(cause.explanation(for: plant.displayName))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            } else if thirsty {
                 Label("Thirsty! Drag the watering can onto your plant.", systemImage: "drop")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
             } else {
-                Label("Happy. Thirsty again in \(timeLeft(now: now)).", systemImage: "drop.fill")
+                Label("Happy. Thirsty again in \(timeLeft(now: now)). Don't water it yet!", systemImage: "drop.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.blue)
             }
@@ -217,8 +211,9 @@ struct GardenPlantDetailView: View {
             GeometryReader { geometry in
                 ZStack(alignment: .top) {
                     closeup(now: now, thirsty: thirsty, size: geometry.size)
-                    // The watering can always stays on screen, even when the plant has had enough.
-                    let point = canPoint ?? CGPoint(x: geometry.size.width * 0.84, y: geometry.size.height * 0.88)
+                    // The can is always there, so kids have to decide when it's time to water.
+                    if !plant.isDead {
+                        let point = canPoint ?? CGPoint(x: geometry.size.width * 0.84, y: geometry.size.height * 0.88)
                         WateringCan()
                             .frame(width: 66, height: 66)
                             .overlay(alignment: .topLeading) {
@@ -250,19 +245,36 @@ struct GardenPlantDetailView: View {
                 .coordinateSpace(name: "plantCare")
             }
             .frame(height: height)
-            if thirsty {
-                ProgressView(value: wateringProgress).tint(Theme.water)
-                Button("Water my plant") {
-                    plant.water()
-                    wateringProgress = 0
-                    isWatering = false
-                    canPoint = nil
-                    notice = "A lovely drink! Your plant feels better."
-                    try? context.save()
-                }
-                .accessibilityHint("An alternative to dragging the watering can")
+            if !plant.isDead {
+                ProgressView(value: wateringProgress).tint(thirsty ? Theme.water : .orange)
+                Button("Water my plant") { waterPlant() }
+                    .accessibilityHint("An alternative to dragging the watering can")
             }
         }
+    }
+
+    /// Gives the plant a drink. Watering when it isn't thirsty soaks the soil, and too much of that rots the roots.
+    private func waterPlant() {
+        withAnimation {
+            let result = plant.water()
+            let left = plant.plot.maxExtraDrinks - plant.extraDrinks
+            noticeIsWarning = [.tooMuch, .drowned, .dead].contains(result)
+            notice = switch result {
+            case .grew, .grewExtra, .slowed, .happy:
+                "A lovely drink! Your plant feels better."
+            case .tooMuch:
+                "Too much water! The soil is soggy. "
+                    + (left == 1 ? "One more drink before it's thirsty will rot its roots!" : "Wait until it's thirsty to water it again.")
+            case .drowned:
+                "Oh no! It got too much water."
+            case .dead:
+                "\(plant.displayName) has died. Water can't bring it back."
+            }
+        }
+        try? context.save()
+        isWatering = false
+        wateringProgress = 0
+        canPoint = nil
     }
 
     /// The plant up close, standing in its soil, with its bugs on it. Kids drag bugs off to move them away.
@@ -376,6 +388,7 @@ struct GardenPlantDetailView: View {
     }
 
     private var growthHint: String {
+        if plant.isDead { return "\(plant.displayName) reached the \(plant.stageName.lowercased()) stage before it died." }
         if plant.growth >= plant.maxGrowth { return "\(plant.displayName) is fully grown! Keep watering to keep it happy." }
         if plant.leafHoles > 0 {
             return plant.halfGrown
@@ -443,6 +456,9 @@ struct GardenPlantDetailView: View {
                 Text(plant.timesWatered == 1 ? "Watered 1 time" : "Watered \(plant.timesWatered) times")
                 if let last = plant.lastWatered {
                     Text("Last watered \(last.formatted(.relative(presentation: .named)))")
+                }
+                if let diedAt = plant.diedAt, let cause = plant.causeOfDeath {
+                    Text("Died \(diedAt.formatted(date: .abbreviated, time: .shortened)): \(cause.title.lowercased())")
                 }
                 if plant.timesPollinated > 0 {
                     Text(plant.timesPollinated == 1 ? "Pollinated 1 time" : "Pollinated \(plant.timesPollinated) times")
