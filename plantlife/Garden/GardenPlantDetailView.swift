@@ -12,8 +12,6 @@ import SwiftData
 
 struct GardenPlantDetailView: View {
     let plant: GardenPlant
-    /// True when it's the student's plant in the classroom garden: "remove" sends it back home instead.
-    var inClassroom = false
     let onRemove: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -65,9 +63,9 @@ struct GardenPlantDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Image(systemName: inClassroom ? "person.3.fill" : plant.plot.symbol)
-                        .foregroundStyle(inClassroom ? Theme.leaf : plant.plot.tint)
-                        .accessibilityLabel(inClassroom ? "In the class garden" : "Garden: " + plant.plot.title)
+                    Image(systemName: plant.plot.symbol)
+                        .foregroundStyle(plant.plot.tint)
+                        .accessibilityLabel("Garden: " + plant.plot.title)
                 }
                 ToolbarItem(placement: .principal) {
                     nameTag
@@ -87,8 +85,7 @@ struct GardenPlantDetailView: View {
             }
             .task(id: notice) {
                 guard notice != nil else { return }
-                try? await Task.sleep(for: .seconds(notice == longNotice ? 10 : 4))
-                guard !Task.isCancelled else { return }
+                try? await Task.sleep(for: .seconds(4))
                 withAnimation { notice = nil }
             }
             .task(id: isWatering) {
@@ -112,18 +109,11 @@ struct GardenPlantDetailView: View {
             } message: {
                 Text("Give your \(plant.name.lowercased()) a name. Leave it empty to call it \(plant.name).")
             }
-            .confirmationDialog(inClassroom ? "Move \(plant.displayName) back to your garden?"
-                                            : "Remove \(plant.displayName) from your garden?",
+            .confirmationDialog("Remove \(plant.displayName) from your garden?",
                                 isPresented: $confirmRemove, titleVisibility: .visible) {
-                if inClassroom {
-                    Button("Move back home") { onRemove() }
-                } else {
-                    Button("Remove", role: .destructive) { onRemove() }
-                }
+                Button("Remove", role: .destructive) { onRemove() }
             } message: {
-                Text(inClassroom
-                     ? "It will leave the class garden and grow in your own garden again. Its story answers stay with it."
-                     : "It will stay in your Journal.")
+                Text("It will stay in your Journal.")
             }
         }
         .presentationDetents([.large], selection: $detent)
@@ -241,6 +231,7 @@ struct GardenPlantDetailView: View {
                             // The closeup uses zIndex 1 (so dragged bugs float over the cards);
                             // the can must sit above it, or it slides behind the soil.
                             .zIndex(2)
+                    }
                 }
                 .coordinateSpace(name: "plantCare")
             }
@@ -422,9 +413,7 @@ struct GardenPlantDetailView: View {
                            : "A pollinator visited its flowers today. Pollen helps plants make seeds.")
                 }
                 if quiet {
-                    Text(inClassroom
-                         ? "No bugs right now. Bees and butterflies visit flowers, and ladybugs keep caterpillars away."
-                         : "No bugs right now. Bees and butterflies visit flowers, and ladybugs keep caterpillars away. Invite them with the ladybug button in your garden.")
+                    Text("No bugs right now. Bees and butterflies visit flowers, and ladybugs keep caterpillars away. Invite them from the Bugs tray in the bed.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -486,11 +475,10 @@ struct GardenPlantDetailView: View {
                 .tint(.green)
             }
 
-            Button(role: inClassroom ? nil : ButtonRole.destructive) {
+            Button(role: .destructive) {
                 confirmRemove = true
             } label: {
-                Label(inClassroom ? "Move back to my garden" : "Remove from garden",
-                      systemImage: inClassroom ? "house" : "trash")
+                Label("Remove from garden", systemImage: "trash")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
