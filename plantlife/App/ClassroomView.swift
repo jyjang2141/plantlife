@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import Combine
 import PhotosUI
 
@@ -28,6 +29,10 @@ private let avatarChoices = ["🌱", "🌵", "🌻", "🌿", "🍄", "🌸", "�
 
 struct JoinClassView: View {
     @EnvironmentObject private var classService: ClassService
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \GardenPlant.datePlanted) private var allPlants: [GardenPlant]
+    /// A plant still marked as in a class garden (say the class was deleted, or couldn't reconnect).
+    private var plantsAwayInClass: [GardenPlant] { allPlants.filter(\.isInClassroom) }
 
     enum Mode: String, CaseIterable, Identifiable {
         case join = "Join a class"
@@ -53,6 +58,19 @@ struct JoinClassView: View {
 
     var body: some View {
         Form {
+            ForEach(plantsAwayInClass) { plant in
+                Section {
+                    Button {
+                        plant.comeHome(neighbors: allPlants, evenIfFull: true)
+                        try? modelContext.save()
+                    } label: {
+                        Label("Bring \(plant.displayName) back to my garden", systemImage: "house")
+                    }
+                } footer: {
+                    Text("\(plant.displayName) is still in class \(plant.classroomCode). Rejoin that class to keep it there, or bring it home.")
+                }
+            }
+
             Section {
                 Picker("Mode", selection: $mode) {
                     ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
@@ -142,6 +160,8 @@ struct JoinClassView: View {
 
 struct ClassFeedView: View {
     @EnvironmentObject private var classService: ClassService
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \GardenPlant.datePlanted) private var allPlants: [GardenPlant]
     @State private var showingNewEntry = false
 
     var body: some View {
@@ -177,6 +197,8 @@ struct ClassFeedView: View {
                 }
             }
 
+            ClassGardenLink()
+
             Section("Class timeline") {
                 if classService.entries.isEmpty {
                     Text("No posts yet. Tap + to share what you did for your plant.")
@@ -204,13 +226,32 @@ struct ClassFeedView: View {
             }
             ToolbarItem(placement: .secondaryAction) {
                 Button("Leave class", role: .destructive) {
-                    Task { await classService.leaveClass() }
+                    Task { await leave() }
                 }
             }
         }
         .sheet(isPresented: $showingNewEntry) {
             NewEntrySheet()
         }
+        // A plant left in a different class (from before joining this one) comes home.
+        .task(id: classService.classCode) {
+            guard let code = classService.classCode else { return }
+            var changed = false
+            for plant in allPlants where plant.isInClassroom && plant.classroomCode != code {
+                plant.comeHome(neighbors: allPlants, evenIfFull: true)
+                changed = true
+            }
+            if changed { try? modelContext.save() }
+        }
+    }
+
+    /// Leaving the class sends your class plant back to your garden.
+    private func leave() async {
+        for plant in allPlants where plant.isInClassroom {
+            plant.comeHome(neighbors: allPlants, evenIfFull: true)
+        }
+        try? modelContext.save()
+        await classService.leaveClass()
     }
 
     private func avatar(for entry: CareEntry) -> String {
@@ -307,6 +348,11 @@ struct NewEntrySheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Post") { post() }
                         .disabled(plantName.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                if plantName.isEmpty, let mine = classService.myClassPlant {
+                    plantName = mine.displayName
                 }
             }
             .onChange(of: photoItem) { _, item in

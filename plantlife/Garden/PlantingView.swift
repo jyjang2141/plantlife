@@ -10,7 +10,8 @@ struct PlantingView: View {
     @State private var placementSize = GardenLayout.referenceSize
 
     var body: some View {
-        let plants = allPlants.filter { $0.plot == bed }
+        // A plant visiting the classroom garden frees its spot until it comes home.
+        let plants = allPlants.filter { $0.plot == bed && !$0.isInClassroom }
         ZStack {
             Theme.background.ignoresSafeArea()
             if let position = chosenPosition {

@@ -4,14 +4,18 @@ import SwiftData
 struct GardenView: View {
     @Binding var selectedTab: Int
     @Environment(\.modelContext) private var context
-    @Query(sort: \GardenPlant.datePlanted) private var plants: [GardenPlant]
+    @Query(sort: \GardenPlant.datePlanted) private var allPlants: [GardenPlant]
+    /// Plants growing at home. A plant visiting the classroom garden isn't drawn here until it comes back.
+    private var plants: [GardenPlant] { allPlants.filter { !$0.isInClassroom } }
+    /// The plant this kid brought to the classroom garden, if any.
+    private var visitingClass: GardenPlant? { allPlants.first(where: \.isInClassroom) }
     @State private var selectedPlant: GardenPlant?
     /// Controlled by the app so returning from planting opens the right garden.
     @Binding var currentArea: Int?
     @AppStorage("gardenName") private var gardenName = ""
     @State private var renamingGarden = false
     @State private var newGardenName = ""
-    private var displayGardenName: String { gardenName.isEmpty ? "My little garden" : gardenName }
+    private var displayGardenName: String { gardenName.isEmpty ? "My garden" : gardenName }
     @State private var refresh = Date.now
     static let areas: [GardenPlot] = [.desert, .sunny, .shady]
     private var areas: [GardenPlot] { Self.areas }
@@ -19,10 +23,29 @@ struct GardenView: View {
     private let cream = Color(red: 1, green: 0.98, blue: 0.91)
     private let initialArea: Int
 
+    // Bugs tray
+    @State private var showingBugs = false
+    @State private var draggedBug: BugKind?
+    /// Where the finger is while dragging a bug from the tray.
+    @State private var bugPoint: CGPoint?
+    @State private var bugTarget: PersistentIdentifier?
+    /// Bees, butterflies and ladybugs flying in to land on a plant.
+    @State private var visitors: [BugVisitor] = []
+    @State private var message: String?
+    @State private var celebrations = 0
+    /// The "visiting the class garden" note shows for a few seconds in the plant's own garden.
+    @State private var showingVisitNote = false
+
     init(selectedTab: Binding<Int>, currentArea: Binding<Int?>) {
         self._selectedTab = selectedTab
         self._currentArea = currentArea
         self.initialArea = min(2, max(0, currentArea.wrappedValue ?? 1))
+    }
+
+    private var areaIndex: Int { min(2, max(0, currentArea ?? 1)) }
+
+    private func plants(in area: GardenPlot) -> [GardenPlant] {
+        plants.filter { $0.plot == area }
     }
 
     var body: some View {
@@ -31,10 +54,11 @@ struct GardenView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
                         ForEach(Array(areas.enumerated()), id: \.offset) { index, area in
-                            GardenGround(bed: area, plants: plants.filter { $0.plot == area },
+                            GardenGround(bed: area, plants: plants(in: area),
                                          active: selectedTab == 0 && currentArea == index,
                                          now: refresh,
-                                         select: { selectedPlant = $0 })
+                                         select: { selectedPlant = $0 },
+                                         invite: { plant, kind in invite(kind, to: plant) })
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .id(index)
                         }
@@ -45,87 +69,85 @@ struct GardenView: View {
                 .scrollTargetBehavior(.paging)
                 .defaultScrollAnchor(UnitPoint(x: CGFloat(initialArea) / 2, y: 0.5))
                 .scrollPosition(id: $currentArea, anchor: .center)
+                .scrollDisabled(bugPoint != nil)
+
+                visitorLayer(size: geometry.size)
 
                 VStack {
-                    HStack(spacing: 10) {
-                        let area = areas[currentArea ?? 1]
-                        GardenMascot(bed: area)
-                            .frame(width: 32, height: 32).padding(10).background(cream, in: Circle())
-                        VStack(alignment: .leading, spacing: 3) {
-                            Button {
-                                newGardenName = gardenName
-                                renamingGarden = true
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(displayGardenName).lineLimit(1)
-                                    Image(systemName: "pencil")
-                                }
-                                .font(.system(.caption, design: .rounded))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(displayGardenName + ". Change garden name")
-                            Text(area == .desert ? "Desert" : area == .sunny ? "Sunny Garden" : area.title)
-                                .font(.system(.headline, design: .rounded).bold())
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                        }
-                        .padding(12).background(cream, in: Capsule())
-                        Spacer(minLength: 4)
-                        Button { selectedTab = 1 } label: {
-                            Image(systemName: "camera.fill").font(.title2)
-                                .frame(width: 48, height: 48).background(cream, in: Circle())
-                        }
-                        .accessibilityLabel("Plant Detective")
-                        Menu {
-                            Button("My journal", systemImage: "book") { selectedTab = 2 }
-                            Button("Learn", systemImage: "sparkles") { selectedTab = 3 }
-                            Button("Classroom", systemImage: "person.3") { selectedTab = 4 }
-                        } label: {
-                            Image(systemName: "book").font(.title2)
-                                .frame(width: 48, height: 48).background(cream, in: Circle())
-                        }
-                        .accessibilityLabel("Journal and learning")
-                    }
+                    topBar
                     Spacer()
-                    if plants.isEmpty {
+                    if allPlants.isEmpty {
                         Button { selectedTab = 1 } label: {
                             Label("Find your first plant", systemImage: "camera")
                                 .font(.headline).padding(12).background(cream, in: Capsule())
                         }
                     }
-                    HStack(spacing: 18) {
-                        Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                            .disabled(currentArea == 0)
-                            .accessibilityLabel("Previous garden")
-                        ForEach(0..<3) { index in
-                            Button { withAnimation { currentArea = index } } label: {
-                                Circle().fill(currentArea == index ? ink : cream)
-                                    .frame(width: 12, height: 12).frame(width: 32, height: 44)
-                            }
-                            .accessibilityLabel(areas[index].title)
+                    if let visiting = visitingClass, showingVisitNote, !showingBugs,
+                       visiting.plot == areas[areaIndex] {
+                        Button { selectedTab = 4 } label: {
+                            Label("\(visiting.displayName) is visiting the class garden", systemImage: "person.3.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(cream, in: Capsule())
                         }
-                        Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
-                            .disabled(currentArea == 2)
-                            .accessibilityLabel("Next garden")
+                        .accessibilityHint("Opens Classroom")
+                        .transition(.opacity)
                     }
-                    .font(.headline)
+                    if let message { messageCard(message) }
+                    if showingBugs {
+                        bugTray(size: geometry.size)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    pageControls
                 }
                 .padding(16)
                 .foregroundStyle(ink)
+
+                bugCursor(size: geometry.size)
             }
+            .coordinateSpace(.named("garden"))
             .background((currentArea == 0 ? Color(red: 0.92, green: 0.83, blue: 0.67) :
                          currentArea == 2 ? Color(red: 0.73, green: 0.82, blue: 0.75) :
                          Color(red: 0.83, green: 0.90, blue: 0.75)).ignoresSafeArea())
         }
+        // Plants get thirsty, and caterpillars come and chew, on their own.
         .task(id: selectedTab) {
             guard selectedTab == 0 else { return }
             while !Task.isCancelled {
-                BugRules.update(plants)
+                BugRules.update(allPlants)
                 refresh = .now
                 do { try await Task.sleep(for: .seconds(5)) } catch { break }
             }
         }
+        // Now and then a bee, butterfly or ladybug flies in by itself.
+        .task(id: selectedTab) {
+            guard selectedTab == 0 else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(BugRules.visitorCheckSeconds)) } catch { break }
+                maybeSendVisitor()
+            }
+        }
+        // Show the class garden note when you open the garden the visiting plant came from,
+        // then fade it out after 10 seconds.
+        .task(id: "\(selectedTab)-\(areaIndex)-\(visitingClass?.displayName ?? "")") {
+            guard selectedTab == 0, let visiting = visitingClass, visiting.plot == areas[areaIndex] else {
+                showingVisitNote = false
+                return
+            }
+            withAnimation(.easeIn(duration: 0.3)) { showingVisitNote = true }
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.8)) { showingVisitNote = false }
+        }
+        .task(id: message) {
+            guard message != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            withAnimation { message = nil }
+        }
+        .sensoryFeedback(.success, trigger: celebrations)
         .alert("Name your garden", isPresented: $renamingGarden) {
-            TextField("My little garden", text: $newGardenName)
+            TextField("My garden", text: $newGardenName)
                 .textInputAutocapitalization(.words)
             Button("Save") { gardenName = newGardenName.trimmingCharacters(in: .whitespacesAndNewlines) }
             Button("Cancel", role: .cancel) {}
@@ -141,8 +163,307 @@ struct GardenView: View {
         }
     }
 
+    // MARK: Top and bottom controls
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            let area = areas[areaIndex]
+            GardenMascot(bed: area)
+                .frame(width: 32, height: 32).padding(10).background(cream, in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Button {
+                    newGardenName = gardenName
+                    renamingGarden = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(displayGardenName).lineLimit(1)
+                        Image(systemName: "pencil")
+                    }
+                    .font(.system(.caption, design: .rounded))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(displayGardenName + ". Change garden name")
+                Text(area == .desert ? "Desert" : area == .sunny ? "Sunny Garden" : area.title)
+                    .font(.system(.headline, design: .rounded).bold())
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .padding(12).background(cream, in: Capsule())
+            Spacer(minLength: 4)
+            Button {
+                withAnimation(.spring(duration: 0.35)) { showingBugs.toggle() }
+            } label: {
+                Image(systemName: "ladybug.fill").font(.title2)
+                    .foregroundStyle(showingBugs ? Color.white : Theme.alert)
+                    .frame(width: 48, height: 48)
+                    .background(showingBugs ? Theme.alert : cream, in: Circle())
+            }
+            .accessibilityLabel(showingBugs ? "Hide bugs" : "Bugs")
+            Button { selectedTab = 1 } label: {
+                Image(systemName: "camera.fill").font(.title2)
+                    .frame(width: 48, height: 48).background(cream, in: Circle())
+            }
+            .accessibilityLabel("Plant Detective")
+            Menu {
+                Button("My journal", systemImage: "book") { selectedTab = 2 }
+                Button("Learn", systemImage: "sparkles") { selectedTab = 3 }
+                Button("Classroom", systemImage: "person.3") { selectedTab = 4 }
+            } label: {
+                Image(systemName: "book").font(.title2)
+                    .frame(width: 48, height: 48).background(cream, in: Circle())
+            }
+            .accessibilityLabel("Journal and learning")
+        }
+    }
+
+    private var pageControls: some View {
+        HStack(spacing: 18) {
+            Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                .disabled(currentArea == 0)
+                .accessibilityLabel("Previous garden")
+            ForEach(0..<3) { index in
+                Button { withAnimation { currentArea = index } } label: {
+                    Circle().fill(currentArea == index ? ink : cream)
+                        .frame(width: 12, height: 12).frame(width: 32, height: 44)
+                }
+                .accessibilityLabel(areas[index].title)
+            }
+            Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                .disabled(currentArea == 2)
+                .accessibilityLabel("Next garden")
+        }
+        .font(.headline)
+    }
+
     private func move(_ direction: Int) {
         withAnimation { currentArea = min(2, max(0, (currentArea ?? 1) + direction)) }
+    }
+
+    private func messageCard(_ text: String) -> some View {
+        Label(text, systemImage: "info.circle.fill")
+            .font(.subheadline.weight(.semibold))
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(cream, in: RoundedRectangle(cornerRadius: 20))
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    private func say(_ text: String) {
+        withAnimation { message = text }
+    }
+
+    // MARK: Bugs tray
+
+    private func bugTray(size: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Bugs", systemImage: "ladybug.fill")
+                    .font(.system(.headline, design: .rounded))
+                    .foregroundStyle(Theme.alert)
+                Spacer()
+                Button {
+                    withAnimation(.spring(duration: 0.35)) { showingBugs = false }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Close bugs")
+            }
+            HStack(spacing: 6) {
+                ForEach(BugKind.allCases) { kind in
+                    VStack(spacing: 4) {
+                        ZStack {
+                            Circle().fill(kind.tint.opacity(0.18))
+                            if draggedBug == kind {
+                                Circle().strokeBorder(kind.tint.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                            } else {
+                                BugSprite(kind: kind).frame(width: 38, height: 38)
+                            }
+                        }
+                        .frame(width: 56, height: 56)
+                        .contentShape(Circle())
+                        .gesture(bugDrag(kind, size: size))
+                        Text(kind.name)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            Text(plants(in: areas[areaIndex]).isEmpty
+                 ? "Plant something in this garden first, then drag a bug onto it."
+                 : "Drag a bug onto a plant to invite it. To move a bug away, tap the plant and drag the bug off.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .background(cream, in: RoundedRectangle(cornerRadius: 22))
+        .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
+    }
+
+    private func bugDrag(_ kind: BugKind, size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("garden"))
+            .onChanged { value in
+                draggedBug = kind
+                bugPoint = value.location
+                bugTarget = plant(at: value.location, size: size)?.persistentModelID
+            }
+            .onEnded { value in
+                if let target = plant(at: value.location, size: size) {
+                    invite(kind, to: target, droppedAt: bugDrawPoint(for: value.location))
+                } else if hypot(value.translation.width, value.translation.height) > 30 {
+                    say("Drop the \(kind.name.lowercased()) right on top of a plant.")
+                }
+                bugTarget = nil
+                withAnimation(.spring(duration: 0.3)) {
+                    bugPoint = nil
+                    draggedBug = nil
+                }
+            }
+    }
+
+    /// The bug floats a little above the finger so you can see it.
+    private func bugDrawPoint(for finger: CGPoint) -> CGPoint {
+        CGPoint(x: finger.x, y: finger.y - 34)
+    }
+
+    /// The bug being dragged, plus a ring around the plant it will land on.
+    @ViewBuilder private func bugCursor(size: CGSize) -> some View {
+        if let point = bugPoint, let kind = draggedBug {
+            ZStack {
+                if let id = bugTarget,
+                   let spot = plantSpots(size: size).first(where: { $0.plant.persistentModelID == id }) {
+                    Circle()
+                        .fill(Color.orange.opacity(0.12))
+                        .overlay(Circle().strokeBorder(Color.orange, lineWidth: 3))
+                        .frame(width: spot.frame.width + 16, height: spot.frame.height + 16)
+                        .position(x: spot.frame.midX, y: spot.frame.midY)
+                }
+                LiveBug(kind: kind)
+                    .frame(width: 50, height: 50)
+                    .shadow(color: .black.opacity(0.25), radius: 6, y: 4)
+                    .position(bugDrawPoint(for: point))
+            }
+            .frame(width: size.width, height: size.height)
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Each plant in the garden on screen, with the box its drawing sits in (garden coordinates).
+    /// Matches how `GardenGround` lays plants out.
+    private func plantSpots(size: CGSize) -> [(plant: GardenPlant, frame: CGRect)] {
+        let bedPlants = plants(in: areas[areaIndex])
+        let positions = GardenLayout.positions(bedPlants, size: size)
+        let sprite = GardenLayout.spriteSize(in: size)
+        let side = max(44, sprite)
+        return zip(bedPlants, positions).map { plant, point in
+            let center = CGPoint(x: point.x * size.width, y: point.y * size.height - sprite * 0.40)
+            return (plant, CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side))
+        }
+    }
+
+    /// The plant under the finger (the closest one, if a couple overlap).
+    private func plant(at point: CGPoint, size: CGSize) -> GardenPlant? {
+        let distance = { (frame: CGRect) in hypot(frame.midX - point.x, frame.midY - point.y) }
+        let hits = plantSpots(size: size).filter { $0.frame.insetBy(dx: -12, dy: -12).contains(point) }
+        return hits.min { distance($0.frame) < distance($1.frame) }?.plant
+    }
+
+    /// A kid invited a bug onto a plant (by dragging it there, or with VoiceOver).
+    private func invite(_ kind: BugKind, to plant: GardenPlant, droppedAt point: CGPoint? = nil) {
+        let flying = visitors.contains { $0.plantID == plant.persistentModelID }
+        let result = withAnimation(.spring(duration: 0.4)) {
+            BugRules.invite(kind, to: plant, alreadyFlying: flying)
+        }
+        switch result {
+        case .said(let text, let celebrate):
+            say(text)
+            if celebrate { celebrations += 1 }
+        case .flies:
+            sendVisitor(kind, to: plant, from: point)
+        }
+        try? context.save()
+        refresh = .now
+    }
+
+    // MARK: Flying visitors
+
+    /// Sends a bee, butterfly or ladybug flying to a plant. It lands, does its job, and stays a while.
+    private func sendVisitor(_ kind: BugKind, to plant: GardenPlant, from point: CGPoint? = nil) {
+        let visitor = BugVisitor(kind: kind, plantID: plant.persistentModelID, from: point)
+        visitors.append(visitor)
+        Task {
+            try? await Task.sleep(for: .seconds(BugVisitor.flyIn))
+            land(visitor)
+            visitors.removeAll { $0.id == visitor.id }
+        }
+    }
+
+    private func land(_ visitor: BugVisitor) {
+        guard let plant = allPlants.first(where: { $0.persistentModelID == visitor.plantID }) else { return }
+        let text = withAnimation(.spring(duration: 0.4)) {
+            BugRules.land(visitor.kind, on: plant)
+        }
+        guard let text else { return }
+        say(text)
+        celebrations += 1
+        refresh = .now
+        try? context.save()
+    }
+
+    /// Every so often, while the garden is on screen, a bug flies in on its own.
+    private func maybeSendVisitor() {
+        guard selectedTab == 0, selectedPlant == nil, visitors.isEmpty, bugPoint == nil,
+              Double.random(in: 0..<1) < BugRules.visitorChance else { return }
+        let date = Date.now
+        let bedPlants = plants(in: areas[areaIndex])
+        let flowers = bedPlants.filter { $0.hasFlowers && !$0.isPollinated(at: date) && $0.pollinator(at: date) == nil }
+        let unguarded = bedPlants.filter { !$0.hasLadybug(at: date) }
+        let roll = Double.random(in: 0..<1)
+        if roll < 0.8, let plant = flowers.randomElement() {
+            sendVisitor(roll < 0.45 ? .bee : .butterfly, to: plant)
+        } else if let plant = unguarded.randomElement() {
+            sendVisitor(.ladybug, to: plant)
+        }
+    }
+
+    private func visitorLayer(size: CGSize) -> some View {
+        TimelineView(.animation(paused: visitors.isEmpty)) { timeline in
+            ZStack {
+                ForEach(visitors) { visitor in
+                    let target = visitorTarget(visitor, size: size)
+                    let here = visitor.position(at: timeline.date, target: target.point, size: size)
+                    let next = visitor.position(at: timeline.date.addingTimeInterval(0.05), target: target.point, size: size)
+                    // Shrinks to its sitting size as it lands, so it lines up with the bug drawn on the plant.
+                    let bugSize = 36 + (target.landSize - 36) * visitor.progress(at: timeline.date)
+                    BugSprite(kind: visitor.kind, flap: visitor.flap(at: timeline.date))
+                        .frame(width: bugSize, height: bugSize)
+                        .scaleEffect(x: next.x < here.x - 0.5 ? -1 : 1, y: 1)   // face the way it's flying
+                        .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+                        .position(here)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Where a visiting bug lands (its spot on the plant drawing) and how big it is once it sits.
+    private func visitorTarget(_ visitor: BugVisitor, size: CGSize) -> (point: CGPoint, landSize: CGFloat) {
+        guard let spot = plantSpots(size: size).first(where: { $0.plant.persistentModelID == visitor.plantID }) else {
+            return (CGPoint(x: size.width / 2, y: size.height / 2), 20)
+        }
+        let sprite = GardenLayout.spriteSize(in: size)
+        let plant = spot.plant
+        let perch = PlantWithBugs.perch(visitor.kind, on: plant, droopy: plant.isThirsty(at: refresh), size: sprite)
+        // GardenGround sits the drawing at the bottom middle of the plant's box.
+        let origin = CGPoint(x: spot.frame.midX - sprite / 2, y: spot.frame.maxY - sprite)
+        return (CGPoint(x: origin.x + perch.x, y: origin.y + perch.y),
+                PlantWithBugs.bugSize(visitor.kind, on: plant, size: sprite))
     }
 }
 

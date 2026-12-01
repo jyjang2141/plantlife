@@ -34,7 +34,7 @@ enum PlantRecorder {
                       placementSize: CGSize? = nil, context: ModelContext) -> Bool {
         guard !entry.plantedInGarden else { return false }
         guard let existing = try? context.fetch(FetchDescriptor<GardenPlant>()) else { return false }
-        let residents = existing.filter { $0.plot == bed }
+        let residents = existing.filter { $0.plot == bed && !$0.isInClassroom }
         guard residents.count < GardenPlot.plotCount else { return false }
         if let position {
             guard GardenLayout.isAllowed(position, bed: bed,

@@ -191,6 +191,8 @@ struct GardenGround: View {
     var placement = false
     var now = Date.now
     var select: (GardenPlant) -> Void = { _ in }
+    /// When set, VoiceOver users get "Invite a ..." actions on each plant (the Bugs tray is drag-only).
+    var invite: ((GardenPlant, BugKind) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -230,6 +232,13 @@ struct GardenGround: View {
                     .buttonStyle(.plain)
                     .disabled(placement)
                     .accessibilityLabel("Care for " + plant.displayName)
+                    .accessibilityActions {
+                        if let invite {
+                            ForEach(BugKind.allCases) { kind in
+                                Button("Invite a \(kind.name.lowercased())") { invite(plant, kind) }
+                            }
+                        }
+                    }
                     .position(x: point.x * size.width, y: point.y * size.height - spriteSize * 0.40)
                 }
             }

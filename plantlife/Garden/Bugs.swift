@@ -94,6 +94,90 @@ enum BugRules {
     }
 }
 
+// MARK: - Inviting bugs from the Bugs tray
+
+/// What happens when a kid drags a bug from the Bugs tray onto a plant.
+enum BugInviteResult {
+    /// Something happened right away (or couldn't); tell the kid this.
+    case said(String, celebrate: Bool)
+    /// A bee or butterfly sets off flying to the plant. Call `BugRules.land` when it gets there.
+    case flies
+}
+
+extension BugRules {
+    /// A kid dragged a bug onto a plant (or used the VoiceOver action).
+    /// Caterpillars and ladybugs hop on straight away; bees and butterflies fly over.
+    /// - Parameter alreadyFlying: true when another bug is already on its way to this plant.
+    static func invite(_ kind: BugKind, to plant: GardenPlant, alreadyFlying: Bool,
+                       at date: Date = .now) -> BugInviteResult {
+        let name = plant.displayName
+        switch kind {
+        case .caterpillar:
+            if plant.hasCaterpillar {
+                return .said("\(name) already has a caterpillar.", celebrate: false)
+            }
+            if plant.hasLadybug(at: date) {
+                return .said("The ladybug is guarding \(name)! Ladybugs eat tiny bug eggs, so caterpillars stay away.",
+                             celebrate: false)
+            }
+            plant.addCaterpillar(at: date)
+            return .said("A caterpillar crawled onto \(name). It's hungry for leaves!", celebrate: false)
+        case .ladybug:
+            if plant.hasLadybug(at: date) {
+                return .said("A ladybug is already guarding \(name).", celebrate: false)
+            }
+            plant.addLadybug(at: date)
+            return .said(ladybugMessage(for: plant), celebrate: true)
+        case .bee, .butterfly:
+            if !plant.makesFlowers {
+                return .said("\(name) doesn't make flowers. Bees and butterflies visit flowers, so try a flowering plant!",
+                             celebrate: false)
+            }
+            if !plant.hasFlowers {
+                return .said("\(name) isn't flowering yet. Bees and butterflies visit flowers, so let it grow first!",
+                             celebrate: false)
+            }
+            if let visiting = plant.pollinator(at: date) {
+                return .said("A \(visiting.name.lowercased()) is already sitting on \(name)'s flowers.", celebrate: false)
+            }
+            if alreadyFlying {
+                return .said("Something is already flying to \(name).", celebrate: false)
+            }
+            return .flies
+        }
+    }
+
+    /// A flying bee, butterfly or ladybug reached its plant.
+    /// Returns what to tell the kid, or nil if another bug got there first.
+    static func land(_ kind: BugKind, on plant: GardenPlant, at date: Date = .now) -> String? {
+        switch kind {
+        case .bee, .butterfly:
+            guard plant.pollinator(at: date) == nil else { return nil }
+            let alreadyPollinated = plant.isPollinated(at: date)
+            plant.addPollinator(kind, at: date)
+            if alreadyPollinated {
+                return "A \(kind.name.lowercased()) is resting on \(plant.displayName)'s flowers."
+            }
+            plant.pollinate(at: date)
+            var text = "A \(kind.name.lowercased()) carried pollen to \(plant.displayName)'s flowers! Pollen helps plants make seeds."
+            if plant.pollenBoost { text += " Water it when it's thirsty for a growth boost." }
+            return text
+        case .ladybug:
+            guard !plant.hasLadybug(at: date) else { return nil }
+            plant.addLadybug(at: date)
+            return ladybugMessage(for: plant)
+        case .caterpillar:
+            return nil
+        }
+    }
+
+    static func ladybugMessage(for plant: GardenPlant) -> String {
+        var text = "A ladybug is guarding \(plant.displayName). Ladybugs eat tiny bug eggs, so new caterpillars stay away."
+        if plant.hasCaterpillar { text += " You still need to move the caterpillar that's already there." }
+        return text
+    }
+}
+
 // MARK: - A plant's bugs
 
 extension GardenPlant {

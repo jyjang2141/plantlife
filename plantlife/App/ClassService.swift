@@ -6,6 +6,7 @@
 //    classes/{CODE}                      -> ClassGroup     (CODE looks like "KLM-482")
 //    classes/{CODE}/members/{uid}        -> Member
 //    classes/{CODE}/entries/{autoID}     -> CareEntry
+//    classes/{CODE}/plants/{uid}         -> ClassPlant   (one per student: the doc ID is their uid)
 //
 
 import Foundation
@@ -42,6 +43,51 @@ struct CareEntry: Codable, Identifiable {
     var thumbnail: Data?
 }
 
+/// A student's plant in the classroom garden. The real plant lives on the owner's device
+/// (a `GardenPlant` with `classroomCode` set); this is the copy classmates see.
+/// Only the owner writes it, so only the owner can care for the plant.
+struct ClassPlant: Codable, Identifiable {
+    /// The owner's uid, so each student can have just one plant in the class garden.
+    @DocumentID var id: String?
+    var ownerNickname: String
+    var ownerAvatar: String
+
+    var name: String
+    var nickname: String
+    var kindRaw: String
+    var plotRaw: String
+    var growth: Int
+    var canFlower: Bool
+    var flowerColorRaw: String
+    var datePlanted: Date
+    var lastWatered: Date?
+    var leafHoles: Int
+    var caterpillarSince: Date?
+    var ladybugUntil: Date?
+    var pollinatorRaw: String
+    var pollinatorUntil: Date?
+    var lastPollinated: Date?
+
+    // The garden log
+    var timesWatered: Int
+    var timesPollinated: Int
+    var caterpillarsMoved: Int
+
+    /// Answers to the story questions, keyed by `StoryPrompts` id.
+    var storyAnswers: [String: String]
+
+    var sharedAt: Date
+    var updatedAt: Date
+
+    /// The plant's story, once the owner has written it (nil before that, and on older copies).
+    var story: String?
+
+    var displayName: String {
+        let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? name : trimmed
+    }
+}
+
 enum ClassError: LocalizedError {
     case notSignedIn, classNotFound, notInClass, couldNotMakeCode
 
@@ -61,15 +107,24 @@ final class ClassService: ObservableObject {
     @Published private(set) var className: String?
     @Published private(set) var members: [Member] = []
     @Published private(set) var entries: [CareEntry] = []
+    /// Everyone's plant in the classroom garden, oldest first.
+    @Published private(set) var plants: [ClassPlant] = []
+    /// Set when the class garden can't be read (usually: the Firestore rules don't allow `plants` yet).
+    @Published private(set) var plantsError: String?
     @Published var errorMessage: String?
 
     private let db = Firestore.firestore()
     private var listeners: [ListenerRegistration] = []
+    private var plantsListener: ListenerRegistration?
+    private var plantsRetryTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private let savedCodeKey = "savedClassCode"
 
     var uid: String? { Auth.auth().currentUser?.uid }
     var myNickname: String? { members.first { $0.id == uid }?.nickname }
+    var myAvatar: String? { members.first { $0.id == uid }?.avatar }
+    /// This student's plant in the class garden (as classmates see it).
+    var myClassPlant: ClassPlant? { plants.first { $0.id != nil && $0.id == uid } }
 
     func signIn() async throws {
         if Auth.auth().currentUser == nil {
@@ -120,14 +175,18 @@ final class ClassService: ObservableObject {
 
     func leaveClass() async {
         if let code = classCode, let uid {
-            try? await db.collection("classes").document(code)
-                .collection("members").document(uid).delete()
+            let classRef = db.collection("classes").document(code)
+            // Take the plant out first, while the rules still see this student as a member.
+            try? await classRef.collection("plants").document(uid).delete()
+            try? await classRef.collection("members").document(uid).delete()
         }
         stopListening()
         classCode = nil
         className = nil
         members = []
         entries = []
+        plants = []
+        plantsError = nil
         errorMessage = nil
         UserDefaults.standard.removeObject(forKey: savedCodeKey)
     }
@@ -146,6 +205,22 @@ final class ClassService: ObservableObject {
         )
         _ = try db.collection("classes").document(code)
             .collection("entries").addDocument(from: entry)
+    }
+
+    /// Puts this student's plant in the class garden, or updates it. The doc ID is their uid,
+    /// so bringing a different plant replaces the old one.
+    func putMyPlant(_ plant: ClassPlant) async throws {
+        guard let code = classCode, let uid else { throw ClassError.notInClass }
+        try await db.collection("classes").document(code)
+            .collection("plants").document(uid)
+            .setData(Firestore.Encoder().encode(plant))
+    }
+
+    /// Takes this student's plant out of the class garden.
+    func removeMyPlant() async throws {
+        guard let code = classCode, let uid else { throw ClassError.notInClass }
+        try await db.collection("classes").document(code)
+            .collection("plants").document(uid).delete()
     }
 
     func entries(for memberID: String) -> [CareEntry] {
@@ -211,6 +286,34 @@ final class ClassService: ObservableObject {
                     }
                 }
         )
+
+        listenToPlants(code: code)
+    }
+
+    /// The class garden has its own listener, so if it fails (say the Firestore rules don't
+    /// allow `plants` yet) the classmates list and timeline keep working. It retries slowly.
+    private func listenToPlants(code: String) {
+        plantsListener?.remove()
+        plantsListener = db.collection("classes").document(code).collection("plants")
+            .order(by: "sharedAt")
+            .addSnapshotListener { [weak self] snapshot, error in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let error {
+                        self.plants = []
+                        self.plantsError = error.localizedDescription
+                        self.plantsRetryTask?.cancel()
+                        self.plantsRetryTask = Task { [weak self] in
+                            try? await Task.sleep(for: .seconds(15))
+                            guard let self, !Task.isCancelled, self.classCode == code else { return }
+                            self.listenToPlants(code: code)
+                        }
+                        return
+                    }
+                    self.plantsError = nil
+                    self.plants = snapshot?.documents.compactMap { try? $0.data(as: ClassPlant.self) } ?? []
+                }
+            }
     }
 
     private func retryListening(code: String) {
@@ -228,6 +331,10 @@ final class ClassService: ObservableObject {
         retryTask = nil
         listeners.forEach { $0.remove() }
         listeners.removeAll()
+        plantsRetryTask?.cancel()
+        plantsRetryTask = nil
+        plantsListener?.remove()
+        plantsListener = nil
     }
 
     // Codes look like "KLM-482": 3 letters with no vowels (so they can't spell words)
