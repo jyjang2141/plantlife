@@ -44,10 +44,12 @@ struct BedView: View {
     private var plants: [GardenPlant] { allPlants.filter { $0.plot == bed } }
     private var thirstyCount: Int { plants.filter { $0.isThirsty(at: now) }.count }
     private var caterpillarCount: Int { plants.filter(\.hasCaterpillar).count }
+    private var deadCount: Int { plants.filter(\.isDead).count }
 
+    /// Any living plant can be watered, thirsty or not (too much water rots the roots).
     private var isPouring: Bool {
         guard let id = plantUnderCan else { return false }
-        return plants.first { $0.persistentModelID == id }?.isThirsty() ?? false
+        return plants.first { $0.persistentModelID == id }.map { !$0.isDead } ?? false
     }
 
     var body: some View {
@@ -88,7 +90,11 @@ struct BedView: View {
         // Re-checks every few seconds so plants get thirsty, and caterpillars come and chew, on their own.
         .task {
             while !Task.isCancelled {
+                let alive = plants.filter { !$0.isDead }
                 BugRules.update(allPlants)
+                if let died = alive.first(where: \.isDead), let cause = died.causeOfDeath {
+                    say("Oh no! " + cause.explanation(for: died.displayName))
+                }
                 now = .now
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -106,7 +112,7 @@ struct BedView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let plant = plants.first(where: { $0.persistentModelID == id }),
-                      plant.isThirsty() else { return }
+                      !plant.isDead else { return }
                 progress[id] = min(1, (progress[id] ?? 0) + 0.05 * waterSpeed)
                 if (progress[id] ?? 0) >= 1 {
                     water(plant)
@@ -183,12 +189,17 @@ struct BedView: View {
 
     private var statusLine: String {
         if plants.isEmpty { return bed.emptyHint }
+        if deadCount > 0 && deadCount == plants.count {
+            return deadCount == 1 ? "This plant has died. Tap it to see what happened." : "These plants have died. Tap one to see what happened."
+        }
         switch caterpillarCount {
         case 0:  break
         case 1:  return "A caterpillar is chewing leaves! Tap the plant, then drag the caterpillar off."
         default: return "\(caterpillarCount) caterpillars are chewing leaves! Tap a plant, then drag its caterpillar off."
         }
         switch thirstyCount {
+        case 0 where deadCount > 0:
+            return deadCount == 1 ? "1 plant has died. The rest are happy." : "\(deadCount) plants have died. The rest are happy."
         case 0:  return "Everyone here is happy!"
         case 1:  return "1 plant is thirsty."
         default: return "\(thirstyCount) of \(plants.count) plants are thirsty."
@@ -316,8 +327,8 @@ struct BedView: View {
                 let id = target?.persistentModelID
                 guard id != plantUnderCan else { return }
                 plantUnderCan = id
-                if let target, !target.isThirsty() {
-                    let tip = notThirstyTip(for: target)
+                if let target, target.isDead || !target.isThirsty() {
+                    let tip = target.isDead ? deadTip(for: target) : notThirstyTip(for: target)
                     if message != tip { withAnimation { message = tip } }
                 }
             }
@@ -328,27 +339,40 @@ struct BedView: View {
     }
 
     private func water(_ plant: GardenPlant) {
-        guard plant.isThirsty() else {
-            withAnimation { message = notThirstyTip(for: plant) }
+        guard !plant.isDead else {
+            withAnimation { message = deadTip(for: plant) }
             return
         }
+        var result = GardenPlant.WaterResult.happy
         withAnimation(.spring(duration: 0.6)) {
-            let result = plant.water()
+            result = plant.water()
             progress[plant.persistentModelID] = 0
             now = .now
+            let left = plant.plot.maxExtraDrinks - plant.extraDrinks
             message = switch result {
             case .grew:      "\(plant.displayName) drank it all up and grew!"
             case .grewExtra: "\(plant.displayName)'s pollinated flowers gave it a boost. It grew two stages!"
             case .slowed:    "\(plant.displayName) drank it up, but its chewed leaves slow it down. It needs one more drink to grow."
             case .happy:     "\(plant.displayName) is happy again!"
+            case .tooMuch:   "Too much water! \(plant.displayName)'s soil is soggy. "
+                + (left == 1 ? "One more drink before it's thirsty will rot its roots!" : "Wait until it's thirsty to water it again.")
+            case .drowned:   "Oh no! " + (plant.causeOfDeath?.explanation(for: plant.displayName) ?? "")
+            case .dead:      deadTip(for: plant)
             }
         }
-        celebrations += 1
+        if result == .grew || result == .grewExtra || result == .slowed || result == .happy {
+            celebrations += 1
+        }
     }
 
     private func notThirstyTip(for plant: GardenPlant) -> String {
-        // Desert plants get a lesson about overwatering; everyone else a gentle note.
-        bed == .desert ? bed.notThirstyTip : "\(plant.displayName) has enough water right now."
+        // Desert plants get a lesson about overwatering; everyone else a gentle warning.
+        bed == .desert ? bed.notThirstyTip
+            : "\(plant.displayName) isn't thirsty yet. Too much water can rot its roots!"
+    }
+
+    private func deadTip(for plant: GardenPlant) -> String {
+        "\(plant.displayName) has died. Water can't bring it back."
     }
 
     private func messageCard(_ text: String) -> some View {
@@ -440,6 +464,10 @@ struct BedView: View {
     /// A kid invited a bug onto a plant (by dragging it there, or with VoiceOver).
     private func invite(_ kind: BugKind, to plant: GardenPlant, droppedAt point: CGPoint? = nil) {
         let date = Date.now
+        guard !plant.isDead else {
+            say("\(plant.displayName) has died. Bugs only visit living plants.")
+            return
+        }
         switch kind {
         case .caterpillar:
             if plant.hasCaterpillar {
@@ -496,7 +524,8 @@ struct BedView: View {
     }
 
     private func land(_ visitor: BugVisitor) {
-        guard let plant = plants.first(where: { $0.persistentModelID == visitor.plantID }) else { return }
+        guard let plant = plants.first(where: { $0.persistentModelID == visitor.plantID }),
+              !plant.isDead else { return }
         let date = Date.now
         switch visitor.kind {
         case .bee, .butterfly:
@@ -529,8 +558,9 @@ struct BedView: View {
         guard visitors.isEmpty, canPosition == nil, bugPoint == nil, selectedPlant == nil,
               Double.random(in: 0..<1) < BugRules.visitorChance else { return }
         let date = Date.now
-        let flowers = plants.filter { $0.hasFlowers && !$0.isPollinated(at: date) && $0.pollinator(at: date) == nil }
-        let unguarded = plants.filter { !$0.hasLadybug(at: date) }
+        let living = plants.filter { !$0.isDead }
+        let flowers = living.filter { $0.hasFlowers && !$0.isPollinated(at: date) && $0.pollinator(at: date) == nil }
+        let unguarded = living.filter { !$0.hasLadybug(at: date) }
         let roll = Double.random(in: 0..<1)
         if roll < 0.8, let plant = flowers.randomElement() {
             sendVisitor(roll < 0.45 ? .bee : .butterfly, to: plant)
@@ -608,13 +638,13 @@ private struct PlotTile: View {
                     .lineLimit(1)
                 // Always laid out so the tile doesn't jump when the bar appears.
                 ZStack {
-                    Text(plant.stageName)
+                    Text(plant.isDead ? "Died" : plant.stageName)
                         .font(.caption2)
-                        .opacity(isUnderCan && thirsty ? 0 : 0.85)
+                        .opacity(isUnderCan && !plant.isDead ? 0 : 0.85)
                     ProgressView(value: progress)
-                        .tint(.blue)
+                        .tint(thirsty ? .blue : .orange)
                         .frame(width: 56)
-                        .opacity(isUnderCan && thirsty ? 1 : 0)
+                        .opacity(isUnderCan && !plant.isDead ? 1 : 0)
                 }
                 .frame(height: 14)
             }
@@ -644,7 +674,7 @@ private struct PlotTile: View {
                         .shadow(color: .black.opacity(0.3), radius: 1)
                         .padding(7)
                         .transition(.scale.combined(with: .opacity))
-                } else if !thirsty {
+                } else if !thirsty && !plant.isDead {
                     Image(systemName: "drop.fill")
                         .font(.caption)
                         .foregroundStyle(.blue)
@@ -680,6 +710,7 @@ private struct PlotTile: View {
     }
 
     private var accessibilityText: String {
+        if let cause = plant.causeOfDeath { return "\(plant.displayName), died: \(cause.title.lowercased())" }
         var parts = [plant.displayName, plant.stageName, thirsty ? "thirsty" : "happy"]
         if plant.hasCaterpillar { parts.append("a caterpillar is chewing its leaves") }
         else if plant.leafHoles > 0 { parts.append("chewed leaves") }

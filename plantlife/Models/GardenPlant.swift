@@ -82,6 +82,16 @@ enum GardenPlot: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// How many drinks in a row a plant can take while its soil is still wet before its roots rot.
+    /// Desert plants are the most sensitive to overwatering.
+    var maxExtraDrinks: Int {
+        switch self {
+        case .desert: 2
+        case .sunny:  3
+        case .shady:  3
+        }
+    }
+
     /// Desert plants get thirsty 3x more slowly. Shade keeps soil damp longer too.
     var thirstMultiplier: Double {
         switch self {
@@ -196,6 +206,14 @@ final class GardenPlant {
     var timesPollinated: Int = 0
     var caterpillarsMoved: Int = 0
 
+    // Death (the rules are in the "Dying" section below)
+    /// Drinks given while the soil was still wet. Resets once the plant gets thirsty and is watered.
+    var extraDrinks: Int = 0
+    /// When the plant died. nil = alive. Dead plants can't be brought back.
+    var diedAt: Date? = nil
+    /// A `CauseOfDeath` raw value ("" while alive).
+    var causeOfDeathRaw: String = ""
+
     init(name: String, species: PlantSpecies, plot: GardenPlot, slot: Int = -1, flowerColor: FlowerColor? = nil,
          canFlower: Bool = false, datePlanted: Date = .now) {
         self.name = name
@@ -244,27 +262,50 @@ final class GardenPlant {
 
     var stageName: String { stage.title }
 
+    /// Dead plants are never thirsty (so they don't droop or ask for water).
     func isThirsty(at date: Date = .now) -> Bool {
+        guard !isDead else { return false }
         guard let lastWatered else { return true }
         return date.timeIntervalSince(lastWatered) > thirstInterval
+    }
+
+    /// When the plant got (or will get) thirsty. Never-watered plants are thirsty from the day they're planted.
+    var thirstySince: Date {
+        guard let lastWatered else { return datePlanted }
+        return lastWatered + thirstInterval
     }
 
     enum WaterResult {
         case grew        // one stage
         case grewExtra   // two stages, thanks to pollinated flowers
         case slowed      // chewed leaves: halfway there, needs another drink
-        case happy       // wasn't thirsty, or already fully grown
+        case happy       // thirsty but already fully grown
+        case tooMuch     // wasn't thirsty: soggy soil, one step closer to root rot
+        case drowned     // wasn't thirsty, one drink too many: the roots rotted and it died
+        case dead        // it's already dead
     }
 
     /// Watering a thirsty plant makes it grow one stage.
     /// Chewed leaves slow it down to one stage every two drinks.
+    /// Watering a plant that isn't thirsty soaks the soil; too many of those in a row and it dies.
     @discardableResult
     func water(at date: Date = .now) -> WaterResult {
+        guard !isDead else { return .dead }
+        let thirsty = isThirsty(at: date)
         defer {
             lastWatered = date
             timesWatered += 1
         }
-        guard isThirsty(at: date), growth < maxGrowth else { return .happy }
+        guard thirsty else {
+            extraDrinks += 1
+            if extraDrinks >= plot.maxExtraDrinks {
+                die(.overwatered, at: date)
+                return .drowned
+            }
+            return .tooMuch
+        }
+        extraDrinks = 0   // the soil dried out properly, so the roots are fine again
+        guard growth < maxGrowth else { return .happy }
         if leafHoles > 0 && !halfGrown {
             halfGrown = true
             return .slowed
@@ -278,6 +319,37 @@ final class GardenPlant {
         pollenBoost = false
         growth += 1
         return .grew
+    }
+
+    // MARK: Dying
+
+    var isDead: Bool { diedAt != nil }
+    var causeOfDeath: CauseOfDeath? { CauseOfDeath(rawValue: causeOfDeathRaw) }
+
+    /// Checks whether the plant died of thirst or caterpillars by `date` (even while the app was closed).
+    /// Overwatering kills right away in `water`. Safe to call often.
+    func checkHealth(at date: Date = .now) {
+        guard !isDead else { return }
+        var deaths: [(Date, CauseOfDeath)] = [(thirstySince + PlantHealth.thirstyDiesAfter, .thirst)]
+        if let caterpillarSince {
+            deaths.append((caterpillarSince + PlantHealth.caterpillarKillsAfter, .caterpillar))
+        }
+        // Whatever happened first is what killed it.
+        if let (when, cause) = deaths.filter({ $0.0 <= date }).min(by: { $0.0 < $1.0 }) {
+            die(cause, at: when)
+        }
+    }
+
+    func die(_ cause: CauseOfDeath, at date: Date = .now) {
+        guard !isDead else { return }
+        diedAt = date
+        causeOfDeathRaw = cause.rawValue
+        // Bugs leave a dead plant.
+        caterpillarSince = nil
+        ladybugUntil = nil
+        pollinatorUntil = nil
+        pollenBoost = false
+        halfGrown = false
     }
 
     /// Lays one bed's plants out in its plots. Index = plot number, nil = open plot.
@@ -301,5 +373,42 @@ final class GardenPlant {
             }
         }
         return plots
+    }
+}
+
+// MARK: - How plants die
+
+enum PlantHealth {
+    // Tip for testing in class: set thirstyDiesAfter to 120 and caterpillarKillsAfter to 120
+    // (and GardenPlant.baseThirstInterval to 60) to see plants die within a few minutes.
+
+    /// A thirsty plant dies if nobody waters it for this long (3 days, from the requirements).
+    static let thirstyDiesAfter: TimeInterval = 60 * 60 * 72
+    /// A plant dies if a caterpillar stays on it this long.
+    static let caterpillarKillsAfter: TimeInterval = 60 * 60 * 48
+}
+
+enum CauseOfDeath: String {
+    case overwatered, thirst, caterpillar
+
+    /// What happened, for the plant's card and the bed's message.
+    func explanation(for name: String) -> String {
+        switch self {
+        case .overwatered:
+            "\(name) got too much water. Its soil stayed soggy, so its roots rotted. Only water a plant when it's thirsty."
+        case .thirst:
+            "\(name) went too long without water and dried up. Plants need a drink when they get thirsty."
+        case .caterpillar:
+            "A caterpillar ate too many of \(name)'s leaves. Without leaves, a plant can't make food from sunlight."
+        }
+    }
+
+    /// A short label ("Too much water").
+    var title: String {
+        switch self {
+        case .overwatered: "Too much water"
+        case .thirst:      "Not enough water"
+        case .caterpillar: "Eaten by a caterpillar"
+        }
     }
 }

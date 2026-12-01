@@ -61,11 +61,13 @@ enum BugRules {
     static let visitorCheckSeconds = 12.0
     static let visitorChance = 0.35
 
-    /// Catches the garden up to `now`: caterpillars arrive at random, chew, and leaves heal.
+    /// Catches the garden up to `now`: plants that went too long thirsty or with a caterpillar die,
+    /// caterpillars arrive at random, chew, and leaves heal.
     /// Safe to call often. Works out what happened while the app was closed, too.
     static func update(_ plants: [GardenPlant], now: Date = .now) {
+        for plant in plants { plant.checkHealth(at: now) }
         for bed in GardenPlot.allCases {
-            let bedPlants = plants.filter { $0.plot == bed }
+            let bedPlants = plants.filter { $0.plot == bed && !$0.isDead }
             var caterpillars = bedPlants.filter(\.hasCaterpillar).count
 
             for plant in bedPlants {
@@ -298,7 +300,7 @@ struct PlantWithBugs: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            PlantSprite(plant: plant, droopy: droopy, size: size, holes: plant.leafHoles)
+            PlantSprite(plant: plant, droopy: droopy, dead: plant.isDead, size: size, holes: plant.leafHoles)
             ForEach(plant.bugs(at: now)) { kind in
                 let bugSize = Self.bugSize(kind, on: plant, size: size)
                 LiveBug(kind: kind)
