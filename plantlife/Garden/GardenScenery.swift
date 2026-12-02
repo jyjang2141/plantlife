@@ -72,6 +72,7 @@ struct GardenScenery: View {
                     canopy(&context, size: size, shadows: false, gust: gust)
                 case .desert:
                     desertDetails(&context, size: size, unit: unit, gust: gust)
+                    bottomSand(&context, size: size, unit: unit, gust: gust)
                     log(&context, rect: GardenLayout.sceneryRect(bed, size: size))
                     if gust > 0 {
                         for index in 0..<32 {
@@ -357,6 +358,36 @@ struct GardenScenery: View {
             desertWeed(&context, at: origin, scale: unit * 0.8, bend: gust * 3)
             stone(&local, x: 22, y: 7, size: 7)
             oval(&local, CGRect(x: -35, y: 3, width: 100, height: 15), .brown.opacity(0.035))
+        }
+    }
+
+    /// Sand ripples, pebbles and a few weeds along the very bottom edge of the desert page.
+    private func bottomSand(_ context: inout GraphicsContext, size: CGSize, unit: CGFloat, gust: Double) {
+        let spots: [CGPoint] = [
+            CGPoint(x: 0.04, y: 0.985), CGPoint(x: 0.22, y: 0.995), CGPoint(x: 0.36, y: 0.965),
+            CGPoint(x: 0.50, y: 0.990), CGPoint(x: 0.63, y: 0.970), CGPoint(x: 0.77, y: 0.992),
+            CGPoint(x: 0.90, y: 0.968)
+        ]
+        for (index, normalized) in spots.enumerated() {
+            let p = CGPoint(x: normalized.x * size.width, y: normalized.y * size.height)
+            var ripple = Path()
+            ripple.move(to: p)
+            ripple.addCurve(to: CGPoint(x: p.x + 40 * unit, y: p.y + 3 * unit),
+                            control1: CGPoint(x: p.x + 12 * unit, y: p.y - 8 * unit),
+                            control2: CGPoint(x: p.x + 30 * unit, y: p.y + 3 * unit))
+            context.stroke(ripple, with: .color(.brown.opacity(0.10)),
+                           style: StrokeStyle(lineWidth: 4 * unit, lineCap: .round))
+            var local = context
+            local.translateBy(x: p.x, y: p.y)
+            local.scaleBy(x: unit, y: unit)
+            if index.isMultiple(of: 2) {
+                stone(&local, x: 48, y: -4, size: 7 + CGFloat(index % 3) * 2)
+            } else {
+                oval(&local, CGRect(x: -10, y: -2, width: 70, height: 12), .brown.opacity(0.035))
+            }
+            if index == 2 || index == 5 {
+                desertWeed(&context, at: CGPoint(x: p.x - 14 * unit, y: p.y), scale: unit * 0.7, bend: gust * 3)
+            }
         }
     }
 
