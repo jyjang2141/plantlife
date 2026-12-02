@@ -193,6 +193,8 @@ struct GardenGround: View {
     var select: (GardenPlant) -> Void = { _ in }
     /// When set, VoiceOver users get "Invite a ..." actions on each plant (the Bugs tray is drag-only).
     var invite: ((GardenPlant, BugKind) -> Void)? = nil
+    /// Extra scenery drawn below the ground (into the bottom safe area) so it reaches the screen edge.
+    var sceneryOverflow: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -201,6 +203,8 @@ struct GardenGround: View {
             let positions = GardenLayout.positions(plants, size: size)
             ZStack {
                 GardenScenery(bed: bed, active: active)
+                    .frame(width: size.width, height: size.height + sceneryOverflow)
+                    .frame(width: size.width, height: size.height, alignment: .top)
                 if placement {
                     Canvas { context, canvas in
                         let blocked = Path(GardenLayout.blockedPath(bed: bed, size: canvas,

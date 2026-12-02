@@ -61,7 +61,8 @@ struct GardenView: View {
                                          active: selectedTab == 0 && currentArea == index,
                                          now: refresh,
                                          select: { selectedPlant = $0 },
-                                         invite: { plant, kind in invite(kind, to: plant) })
+                                         invite: { plant, kind in invite(kind, to: plant) },
+                                         sceneryOverflow: geometry.safeAreaInsets.bottom)
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .id(index)
                         }
@@ -69,6 +70,7 @@ struct GardenView: View {
                     .scrollTargetLayout()
                 }
                 .scrollIndicators(.hidden)
+                .scrollClipDisabled()   // lets the scenery run under the bottom safe area
                 .scrollTargetBehavior(.paging)
                 .defaultScrollAnchor(UnitPoint(x: CGFloat(initialArea) / 2, y: 0.5))
                 .scrollPosition(id: $currentArea, anchor: .center)
