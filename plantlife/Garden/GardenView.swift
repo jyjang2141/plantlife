@@ -383,7 +383,7 @@ struct GardenView: View {
             say(text)
             if celebrate { celebrations += 1 }
         case .flies:
-            sendVisitor(kind, to: plant, from: point)
+            sendVisitor(kind, to: plant, from: point, invited: true)
         }
         try? context.save()
         refresh = .now
@@ -392,8 +392,9 @@ struct GardenView: View {
     // MARK: Flying visitors
 
     /// Sends a bee, butterfly or ladybug flying to a plant. It lands, does its job, and stays a while.
-    private func sendVisitor(_ kind: BugKind, to plant: GardenPlant, from point: CGPoint? = nil) {
-        let visitor = BugVisitor(kind: kind, plantID: plant.persistentModelID, from: point)
+    private func sendVisitor(_ kind: BugKind, to plant: GardenPlant, from point: CGPoint? = nil,
+                             invited: Bool = false) {
+        let visitor = BugVisitor(kind: kind, plantID: plant.persistentModelID, from: point, invited: invited)
         visitors.append(visitor)
         Task {
             try? await Task.sleep(for: .seconds(BugVisitor.flyIn))
@@ -405,7 +406,7 @@ struct GardenView: View {
     private func land(_ visitor: BugVisitor) {
         guard let plant = allPlants.first(where: { $0.persistentModelID == visitor.plantID }) else { return }
         let text = withAnimation(.spring(duration: 0.4)) {
-            BugRules.land(visitor.kind, on: plant)
+            BugRules.land(visitor.kind, on: plant, invited: visitor.invited)
         }
         guard let text else { return }
         say(text)
@@ -419,7 +420,7 @@ struct GardenView: View {
         guard selectedTab == 0, selectedPlant == nil, visitors.isEmpty, bugPoint == nil,
               Double.random(in: 0..<1) < BugRules.visitorChance else { return }
         let date = Date.now
-        let bedPlants = plants(in: areas[areaIndex])
+        let bedPlants = plants(in: areas[areaIndex]).filter { !$0.isDead }
         let flowers = bedPlants.filter { $0.hasFlowers && !$0.isPollinated(at: date) && $0.pollinator(at: date) == nil }
         let unguarded = bedPlants.filter { !$0.hasLadybug(at: date) }
         let roll = Double.random(in: 0..<1)
