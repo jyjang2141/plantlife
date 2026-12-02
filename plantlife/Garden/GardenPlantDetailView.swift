@@ -112,19 +112,6 @@ struct GardenPlantDetailView: View {
             } message: {
                 Text("Give your \(plant.name.lowercased()) a name. Leave it empty to call it \(plant.name).")
             }
-            .confirmationDialog(inClassroom ? "Move \(plant.displayName) back to your garden?"
-                                            : "Remove \(plant.displayName) from your garden?",
-                                isPresented: $confirmRemove, titleVisibility: .visible) {
-                if inClassroom {
-                    Button("Move back home") { onRemove() }
-                } else {
-                    Button("Remove", role: .destructive) { onRemove() }
-                }
-            } message: {
-                Text(inClassroom
-                     ? "It will leave the class garden and grow in your own garden again. Its story answers stay with it."
-                     : "It will stay in your Journal.")
-            }
         }
         .presentationDetents([.large], selection: $detent)
         .presentationDragIndicator(.visible)
@@ -495,6 +482,20 @@ struct GardenPlantDetailView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            // Attached to the button (not the NavigationStack) so the popover points at it.
+            .confirmationDialog(inClassroom ? "Move \(plant.displayName) back to your garden?"
+                                            : "Remove \(plant.displayName) from your garden?",
+                                isPresented: $confirmRemove, titleVisibility: .visible) {
+                if inClassroom {
+                    Button("Move back home") { onRemove() }
+                } else {
+                    Button("Remove", role: .destructive) { onRemove() }
+                }
+            } message: {
+                Text(inClassroom
+                     ? "It will leave the class garden and grow in your own garden again. Its story answers stay with it."
+                     : "It will stay in your Journal.")
+            }
         }
     }
 
