@@ -22,6 +22,12 @@ struct ClassroomView: View {
             .navigationTitle(classService.className ?? "Classroom")
             .toolbarTitleDisplayMode(.inlineLarge)
         }
+        // Already in a class? The tour shows the class page instead of the join form.
+        .onChange(of: TutorialController.shared.step, initial: true) { _, step in
+            if classService.classCode != nil, step == .classJoin {
+                TutorialController.shared.go(to: .alreadyInClass)
+            }
+        }
     }
 }
 
@@ -129,6 +135,11 @@ struct JoinClassView: View {
                 .disabled(!canSubmit)
             }
         }
+        // The tour shows how to join, so it needs the join form, not the start-a-class one.
+        .onChange(of: TutorialController.shared.step, initial: true) { _, step in
+            if step?.section == .classroom, mode != .join { mode = .join }
+        }
+        .scrollDisabled(TutorialController.shared.isActive)
         .alert("Something went wrong",
                isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK", role: .cancel) {}

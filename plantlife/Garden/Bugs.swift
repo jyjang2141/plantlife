@@ -51,7 +51,7 @@ enum BugRules {
     static let healAfter: TimeInterval = 60 * 60 * 24
     static let healText = "1 day"
     /// How long an invited or visiting ladybug stays and guards a plant.
-    static let ladybugStays: TimeInterval = 60 * 60 * 24
+    static let ladybugStays: TimeInterval = 60 * 60 * 12
     /// How long a bee or butterfly sits on a plant's flowers after it lands.
     static let pollinatorStays: TimeInterval = 60 * 60
     /// A plant can be pollinated once per this long.
@@ -150,12 +150,16 @@ extension BugRules {
     }
 
     /// A flying bee, butterfly or ladybug reached its plant.
-    /// Returns what to tell the kid, or nil if another bug got there first.
-    static func land(_ kind: BugKind, on plant: GardenPlant, at date: Date = .now) -> String? {
+    /// Returns what to tell the kid, or nil if another bug got there first, or if the plant
+    /// is dead and the bug came on its own (only bugs a kid sent land on dead plants).
+    static func land(_ kind: BugKind, on plant: GardenPlant, invited: Bool,
+                     at date: Date = .now) -> String? {
+        guard invited || !plant.isDead else { return nil }
         switch kind {
         case .bee, .butterfly:
             guard plant.pollinator(at: date) == nil else { return nil }
-            let alreadyPollinated = plant.isPollinated(at: date)
+            // A dead plant can't be pollinated: the bug just rests on its flowers.
+            let alreadyPollinated = plant.isDead || plant.isPollinated(at: date)
             plant.addPollinator(kind, at: date)
             if alreadyPollinated {
                 return "A \(kind.name.lowercased()) is resting on \(plant.displayName)'s flowers."
@@ -281,6 +285,8 @@ struct BugVisitor: Identifiable {
     let plantID: PersistentIdentifier
     /// nil = fly in from the side of the screen.
     var from: CGPoint? = nil
+    /// true when a kid sent it from the Bugs tray; false when it flew in by itself.
+    var invited = false
     let start = Date.now
     let fromLeft = Bool.random()
     let startHeight = CGFloat.random(in: 0.15...0.5)

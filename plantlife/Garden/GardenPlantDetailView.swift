@@ -87,7 +87,8 @@ struct GardenPlantDetailView: View {
             }
             .task(id: notice) {
                 guard notice != nil else { return }
-                try? await Task.sleep(for: .seconds(4))
+                try? await Task.sleep(for: .seconds(noticeIsWarning ? 10 : 4))
+                guard !Task.isCancelled else { return }
                 withAnimation { notice = nil }
             }
             .task(id: isWatering) {
@@ -110,19 +111,6 @@ struct GardenPlantDetailView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Give your \(plant.name.lowercased()) a name. Leave it empty to call it \(plant.name).")
-            }
-            .confirmationDialog(inClassroom ? "Move \(plant.displayName) back to your garden?"
-                                            : "Remove \(plant.displayName) from your garden?",
-                                isPresented: $confirmRemove, titleVisibility: .visible) {
-                if inClassroom {
-                    Button("Move back home") { onRemove() }
-                } else {
-                    Button("Remove", role: .destructive) { onRemove() }
-                }
-            } message: {
-                Text(inClassroom
-                     ? "It will leave the class garden and grow in your own garden again. Its story answers stay with it."
-                     : "It will stay in your Journal.")
             }
         }
         .presentationDetents([.large], selection: $detent)
@@ -494,6 +482,20 @@ struct GardenPlantDetailView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            // Attached to the button (not the NavigationStack) so the popover points at it.
+            .confirmationDialog(inClassroom ? "Move \(plant.displayName) back to your garden?"
+                                            : "Remove \(plant.displayName) from your garden?",
+                                isPresented: $confirmRemove, titleVisibility: .visible) {
+                if inClassroom {
+                    Button("Move back home") { onRemove() }
+                } else {
+                    Button("Remove", role: .destructive) { onRemove() }
+                }
+            } message: {
+                Text(inClassroom
+                     ? "It will leave the class garden and grow in your own garden again. Its story answers stay with it."
+                     : "It will stay in your Journal.")
+            }
         }
     }
 

@@ -27,6 +27,7 @@ struct DiscoverView: View {
 
     private let identifier = PlantIdentifier()
     private let cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera)
+    private var tutorial: TutorialController { .shared }
 
     var body: some View {
         NavigationStack {
@@ -53,10 +54,25 @@ struct DiscoverView: View {
                         .buttonStyle(.bordered)
                         .disabled(isLoading)
                     }
+                    .tutorialAnchor(.photoButtons)
                     .padding(.horizontal)
+
+                    // Only during the tour: a ready-made plant, so practice works without a camera or internet.
+                    if tutorial.isShowing(.photoButtons, .samplePlant) {
+                        Button(action: useSamplePlant) {
+                            Label("Use a practice plant", systemImage: "sparkles")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent).tint(Theme.sun)
+                        .tutorialAnchor(.samplePlantButton)
+                        .padding(.horizontal)
+                    }
                 }
                 .padding(.vertical)
             }
+            .scrollDisabled(tutorial.isActive)
             .navigationTitle("Plant Detective")
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker(isPresented: $showCamera) { photo in
@@ -128,6 +144,14 @@ struct DiscoverView: View {
         }
     }
 
+    private func useSamplePlant() {
+        let entry = TutorialSample.makeEntry(in: context)
+        tutorial.sampleEntryID = entry.persistentModelID
+        journalPath = [entry]
+        selectedTab = 2
+        tutorial.done(.samplePlant)
+    }
+
     // MARK: AI call
 
     private func identify(_ image: UIImage) async {
@@ -141,6 +165,10 @@ struct DiscoverView: View {
                 // Jump straight to the new plant's Journal page.
                 journalPath = [entry]
                 selectedTab = 2
+                // A real photo during the tour (instead of the practice plant): carry on with this plant.
+                tutorial.sampleEntryID = entry.persistentModelID
+                tutorial.done(.photoButtons, next: .question1)
+                tutorial.done(.samplePlant, next: .question1)
             } else {
                 errorMessage = info.message?.isEmpty == false
                     ? info.message!

@@ -8,3 +8,6 @@ Pods/
 .swiftpm/
 plantlife/secret.swift
 Secret.swift
+*.orig
+*.rej
+plantlife.zip

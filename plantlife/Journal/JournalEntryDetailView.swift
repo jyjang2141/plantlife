@@ -12,23 +12,67 @@ struct JournalEntryDetailView: View {
     /// A second try at the bed question, for kids whose first guess was wrong.
     @State private var retryGuess: GardenPlot?
     @State private var showPlanting = false
+    /// Which tour question box has the cursor.
+    @FocusState private var focusedQuestion: TutorialAnchor?
+    /// Where the plant's page is scrolled, and how far down it can go, for the tour's slow scroll.
+    @State private var overviewPosition = ScrollPosition(edge: .top)
+    @State private var overviewScrollRange: ClosedRange<CGFloat> = 0...0
+    private var tutorial: TutorialController { .shared }
 
     var body: some View {
-        Group {
-            if entry.observationsCompleted {
-                overviewPage
-            } else {
-                questionsPage
+        ScrollViewReader { scroller in
+            Group {
+                if entry.observationsCompleted {
+                    overviewPage
+                } else {
+                    questionsPage
+                }
+            }
+            // Behind the tour's dimming, the page stays put: the tour scrolls it itself.
+            .scrollDisabled(tutorial.isActive)
+            // The tour can't let kids scroll (only the spotlight takes touches), so bring its spot into view.
+            .task(id: tutorial.step) {
+                if tutorial.step == .journalNotes {
+                    await showWholePage()
+                    return
+                }
+                guard let anchor = tutorial.step?.anchors.first else { return }
+                // First question of the tour: the page stays undimmed for a moment so the kid sees their plant.
+                if tutorial.step == .question1, tutorial.isShowingPage {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    withAnimation(.easeInOut(duration: 0.3)) { tutorial.isShowingPage = false }
+                }
+                // On to the second question: the cursor jumps into its box.
+                if tutorial.step == .question2 { focusedQuestion = .question2 }
+                try? await Task.sleep(for: .milliseconds(350))   // let a new page lay out first
+                withAnimation(.easeInOut(duration: 0.4)) {
+                    scroller.scrollTo(anchor, anchor: UnitPoint(x: 0.5, y: 0.15))
+                }
             }
         }
         .background(Theme.background)
+        .onAppear {
+            tutorial.notePhoto = entry.image
+            tutorial.done(.journalList)
+        }
+        // Typing steps wait for an answer before the tour's Next button works.
+        .onChange(of: tutorial.step, initial: true) { syncTutorialNext() }
+        .onChange(of: entry.plantTypeAnswer) { syncTutorialNext() }
+        .onChange(of: entry.plantSizeAnswer) { syncTutorialNext() }
+        .onChange(of: entry.terrainAnswer) { syncTutorialNext() }
         .navigationTitle(entry.observationsCompleted ? entry.name : "New plant")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { saveAnswers() }
         .fullScreenCover(isPresented: $showPlanting, onDismiss: {
             // Planted it? Head back to the garden to see it growing in its bed.
             // (Closing the planting screen early keeps you on this page.)
-            if entry.plantedInGarden { goToGarden(entry.correctTerrain) }
+            if entry.plantedInGarden {
+                goToGarden(entry.correctTerrain)
+                tutorial.done(.allDone)
+            } else if tutorial.step == .journalBook {
+                // The tour skipped planting (the garden was full) and moved on to the Journal part.
+                goToGarden()
+            }
         }) {
             if let bed = entry.correctTerrain {
                 PlantingView(entry: entry, bed: bed)
@@ -55,8 +99,10 @@ struct JournalEntryDetailView: View {
                 Text("Tell us what you notice. Then we'll reveal your plant!")
                     .foregroundStyle(.secondary)
                 photo
-                question(JournalPrompts.observations[0], answer: $entry.plantTypeAnswer, hint: "I think it is…")
-                question(JournalPrompts.observations[1], answer: $entry.plantSizeAnswer, hint: "Tiny, tall, or somewhere in between…")
+                question(JournalPrompts.observations[0], answer: $entry.plantTypeAnswer, hint: "I think it is…",
+                         anchor: .question1)
+                question(JournalPrompts.observations[1], answer: $entry.plantSizeAnswer, hint: "Tiny, tall, or somewhere in between…",
+                         anchor: .question2)
                 question(JournalPrompts.observations[2], answer: $entry.plantAppearanceAnswer, hint: "I see these colors and shapes…")
                 question(JournalPrompts.observations[3], answer: $entry.plantLocationAnswer, hint: "I found it…")
                 terrainQuestion
@@ -65,12 +111,16 @@ struct JournalEntryDetailView: View {
                 Button {
                     withAnimation { entry.observationsCompleted = true }
                     saveAnswers()
+                    let guessedRight = entry.terrainGuess == entry.correctTerrain
+                    tutorial.done(.reveal, next: guessedRight ? .terrainRight : .terrainWrong)
                 } label: {
                     Label("Reveal my plant!", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.leaf)
                 .disabled(entry.terrainGuess == nil)
+                .id(TutorialAnchor.revealButton)
+                .tutorialAnchor(.revealButton)
                 if entry.terrainGuess == nil {
                     Text("Pick a terrain to reveal your plant.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -86,6 +136,8 @@ struct JournalEntryDetailView: View {
         ScrollView {
             VStack(spacing: 16) {
                 photo
+                    // Only this page's photo gets the id: the questions page fading out has the same
+                    // photo, and the tour's scroll must find this one.
                 Text("Found on " + entry.dateFound.formatted(date: .long, time: .shortened))
                     .font(.footnote).foregroundStyle(.secondary)
                 // Until it's planted, the bed question and the "Plant it" button come first.
@@ -102,9 +154,18 @@ struct JournalEntryDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.card).clipShape(Theme.cardShape)
                 }
-                question("My notes", answer: $entry.notes, hint: "Anything else you want to remember?")
+                question("My notes", answer: $entry.notes, hint: "Anything else you want to remember?",
+                         anchor: .notesField)
             }
             .padding(20)
+        }
+        .scrollPosition($overviewPosition)
+        .onScrollGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
+            let top = -geometry.contentInsets.top
+            let bottom = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height
+            return top...max(top, bottom)
+        } action: { _, range in
+            overviewScrollRange = range
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -174,6 +235,8 @@ struct JournalEntryDetailView: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card).clipShape(Theme.cardShape)
+        .id(TutorialAnchor.terrainQuestion)
+        .tutorialAnchor(.terrainQuestion)
     }
 
     /// After the reveal: tells the kid if their terrain guess was right, and if not, why.
@@ -209,6 +272,10 @@ struct JournalEntryDetailView: View {
                 } else if answerShown {
                     Button {
                         showPlanting = true
+                        // The button is inside the spotlight on all of these steps, so any of them can lead here.
+                        for step in [TutorialStep.plantButton, .terrainRight, .retryRight, .retryWrong] {
+                            tutorial.done(step, next: .pickSpot)
+                        }
                     } label: {
                         Label("Plant it in the \(correct.title)", systemImage: "leaf.fill")
                             .font(.headline)
@@ -217,12 +284,15 @@ struct JournalEntryDetailView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.leaf)
+                    .tutorialAnchor(.plantButton)
                     .padding(.top, 4)
                 }
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card).clipShape(Theme.cardShape)
+            .id(TutorialAnchor.terrainFeedback)
+            .tutorialAnchor(.terrainFeedback)
         }
     }
 
@@ -235,6 +305,7 @@ struct JournalEntryDetailView: View {
                 ForEach(GardenPlot.allCases.filter { $0 != guess }) { plot in
                     Button {
                         withAnimation { retryGuess = plot }
+                        tutorial.done(.terrainWrong, next: plot == entry.correctTerrain ? .retryRight : .retryWrong)
                     } label: {
                         Label(plot.title, systemImage: plot.symbol)
                             .font(.system(.subheadline, design: .rounded, weight: .semibold))
@@ -276,16 +347,62 @@ struct JournalEntryDetailView: View {
         }
     }
 
-    private func question(_ title: String, answer: Binding<String>, hint: String) -> some View {
+    private func question(_ title: String, answer: Binding<String>, hint: String,
+                          anchor: TutorialAnchor? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.system(.headline, design: .rounded))
-            TextField(hint, text: answer, axis: .vertical)
-                .lineLimit(2...5).font(.system(.body, design: .rounded))
-                .textFieldStyle(.roundedBorder).accessibilityLabel(title)
+            if let anchor {
+                questionField(hint, answer: answer, title: title)
+                    .focused($focusedQuestion, equals: anchor)
+            } else {
+                questionField(hint, answer: answer, title: title)
+            }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card).clipShape(Theme.cardShape)
+        .tutorialScrollID(anchor)
+        .tutorialAnchor(anchor)
+    }
+
+    /// The tour's Journal stop: start at the top and glide down the plant's page in even steps,
+    /// so the kid sees everything on it, then spotlight the notes box at the bottom.
+    /// Steps go by distance, not by card, so the page only ever moves down.
+    private func showWholePage() async {
+        tutorial.isShowingPage = true
+        overviewPosition.scrollTo(edge: .top)
+        do {
+            try await Task.sleep(for: .seconds(1.2))
+            for fraction in [1.0 / 3, 2.0 / 3] {
+                let range = overviewScrollRange
+                withAnimation(.easeInOut(duration: 1.4)) {
+                    overviewPosition.scrollTo(y: range.lowerBound + (range.upperBound - range.lowerBound) * fraction)
+                }
+                try await Task.sleep(for: .seconds(1.8))
+            }
+            withAnimation(.easeInOut(duration: 1.4)) { overviewPosition.scrollTo(edge: .bottom) }
+            try await Task.sleep(for: .seconds(1.8))
+        } catch {
+            return   // the tour moved on or the page closed
+        }
+        withAnimation(.easeInOut(duration: 0.3)) { tutorial.isShowingPage = false }
+    }
+
+    private func questionField(_ hint: String, answer: Binding<String>, title: String) -> some View {
+        TextField(hint, text: answer, axis: .vertical)
+            .lineLimit(2...5).font(.system(.body, design: .rounded))
+            .textFieldStyle(.roundedBorder).accessibilityLabel(title)
+    }
+
+    /// On the tour's typing and terrain steps, Next waits until there's an answer.
+    private func syncTutorialNext() {
+        let hasText = { (text: String) in !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        switch tutorial.step {
+        case .question1?: tutorial.nextEnabled = hasText(entry.plantTypeAnswer)
+        case .question2?: tutorial.nextEnabled = hasText(entry.plantSizeAnswer)
+        case .terrain?:   tutorial.nextEnabled = entry.terrainGuess != nil
+        default:          break
+        }
     }
 
     private func saveAnswers() {

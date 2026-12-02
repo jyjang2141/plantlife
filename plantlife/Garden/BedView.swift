@@ -464,10 +464,6 @@ struct BedView: View {
     /// A kid invited a bug onto a plant (by dragging it there, or with VoiceOver).
     private func invite(_ kind: BugKind, to plant: GardenPlant, droppedAt point: CGPoint? = nil) {
         let date = Date.now
-        guard !plant.isDead else {
-            say("\(plant.displayName) has died. Bugs only visit living plants.")
-            return
-        }
         switch kind {
         case .caterpillar:
             if plant.hasCaterpillar {
@@ -496,7 +492,7 @@ struct BedView: View {
             } else if visitors.contains(where: { $0.plantID == plant.persistentModelID }) {
                 say("Something is already flying to \(plant.displayName).")
             } else {
-                sendVisitor(kind, to: plant, from: point)
+                sendVisitor(kind, to: plant, from: point, invited: true)
             }
         }
         now = .now
@@ -513,8 +509,9 @@ struct BedView: View {
     }
 
     /// Sends a bee, butterfly or ladybug flying to a plant. It lands, does its job, and stays a while.
-    private func sendVisitor(_ kind: BugKind, to plant: GardenPlant, from point: CGPoint? = nil) {
-        let visitor = BugVisitor(kind: kind, plantID: plant.persistentModelID, from: point)
+    private func sendVisitor(_ kind: BugKind, to plant: GardenPlant, from point: CGPoint? = nil,
+                             invited: Bool = false) {
+        let visitor = BugVisitor(kind: kind, plantID: plant.persistentModelID, from: point, invited: invited)
         visitors.append(visitor)
         Task {
             try? await Task.sleep(for: .seconds(BugVisitor.flyIn))
@@ -524,13 +521,15 @@ struct BedView: View {
     }
 
     private func land(_ visitor: BugVisitor) {
+        // Only bugs a kid sent land on a dead plant; one flying in by itself turns back.
         guard let plant = plants.first(where: { $0.persistentModelID == visitor.plantID }),
-              !plant.isDead else { return }
+              visitor.invited || !plant.isDead else { return }
         let date = Date.now
         switch visitor.kind {
         case .bee, .butterfly:
             guard plant.pollinator(at: date) == nil else { return }
-            let alreadyPollinated = plant.isPollinated(at: date)
+            // A dead plant can't be pollinated: the bug just rests on its flowers.
+            let alreadyPollinated = plant.isDead || plant.isPollinated(at: date)
             withAnimation(.spring(duration: 0.4)) {
                 plant.addPollinator(visitor.kind, at: date)
                 if !alreadyPollinated { plant.pollinate(at: date) }
