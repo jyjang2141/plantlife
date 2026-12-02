@@ -86,7 +86,7 @@ struct JoinClassView: View {
             }
 
             Section("You") {
-                TextField("Nickname (no real names)", text: $nickname)
+                TextField("Please enter your name", text: $nickname)
                     .textInputAutocapitalization(.words)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
@@ -140,6 +140,7 @@ struct JoinClassView: View {
             if step?.section == .classroom, mode != .join { mode = .join }
         }
         .scrollDisabled(TutorialController.shared.isActive)
+        .onAppear { classService.classSubpageOpen = false }
         .alert("Something went wrong",
                isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK", role: .cancel) {}
@@ -254,6 +255,8 @@ struct ClassFeedView: View {
             }
             if changed { try? modelContext.save() }
         }
+        // Back on the feed: show the app's "Back to garden" link again.
+        .onAppear { classService.classSubpageOpen = false }
     }
 
     /// Leaving the class sends your class plant back to your garden.

@@ -35,7 +35,7 @@ struct GardenView: View {
     @State private var celebrations = 0
     /// The "visiting the class garden" note shows for a few seconds in the plant's own garden.
     @State private var showingVisitNote = false
-    /// The book button's little menu: My journal, Learn, Classroom.
+    /// The book button's little menu: My journal, Classroom, Replay tour.
     @State private var showingBookMenu = false
     private var tutorial: TutorialController { .shared }
 
@@ -243,7 +243,7 @@ struct GardenView: View {
                 Image(systemName: showingBookMenu ? "book.fill" : "book").font(.title2)
                     .frame(width: 48, height: 48).background(cream, in: Circle())
             }
-            .accessibilityLabel("Journal and learning")
+            .accessibilityLabel("Journal, classroom and tour")
             .tutorialAnchor(.bookButton)
             .overlay(alignment: .topTrailing) {
                 if showingBookMenu {
@@ -263,8 +263,6 @@ struct GardenView: View {
                 selectedTab = 2
                 tutorial.done(.journalMenu)
             }
-            Divider()
-            bookMenuItem("Learn", systemImage: "sparkles") { selectedTab = 3 }
             Divider()
             bookMenuItem("Classroom", systemImage: "person.3", anchor: .classroomMenuItem) {
                 selectedTab = 4

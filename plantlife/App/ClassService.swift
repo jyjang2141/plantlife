@@ -116,6 +116,9 @@ final class ClassService: ObservableObject {
     @Published private(set) var plants: [ClassPlant] = []
     /// Set when the class garden can't be read (usually: the Firestore rules don't allow `plants` yet).
     @Published private(set) var plantsError: String?
+    /// True while a screen is pushed on top of the class feed (the Class garden),
+    /// so the app's "Back to garden" link only shows on the feed itself.
+    @Published var classSubpageOpen = false
     @Published var errorMessage: String?
 
     private let db = Firestore.firestore()

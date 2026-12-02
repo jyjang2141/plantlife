@@ -2,7 +2,7 @@
 //  PlantLifeHome.swift
 //  plantlife
 //
-//  Garden home with full-page Discover, Journal, and Learn destinations.
+//  Garden home with full-page Discover, Journal, and Classroom destinations.
 //
 
 import SwiftUI
@@ -16,6 +16,7 @@ struct PlantLifeHome: View {
     @Query private var journalEntries: [JournalEntry]
     /// Which garden clearing is centered (index into `GardenView.areas`). Starts on the Sunny Bed.
     @State private var gardenArea: Int? = 1
+    @EnvironmentObject private var classService: ClassService
 
     var body: some View {
         ZStack {
@@ -27,8 +28,9 @@ struct PlantLifeHome: View {
                 // The back strip sits above the screen (not as a safe-area inset over it), so each
                 // screen's navigation bar, with its title, back button and toolbar buttons, stays visible.
                 VStack(spacing: 0) {
-                    // Hidden on a plant's Journal page, which has its own back button to the list.
-                    if !(selectedTab == 2 && !journalPath.isEmpty) {
+                    // Hidden on a plant's Journal page, which has its own back button to the list,
+                    // and on the Class garden page, whose back button returns to the class feed.
+                    if !(selectedTab == 2 && !journalPath.isEmpty) && !(selectedTab == 4 && classService.classSubpageOpen) {
                         HStack {
                             Button {
                                 journalPath = []
@@ -60,7 +62,7 @@ struct PlantLifeHome: View {
                         case 1: DiscoverView(selectedTab: $selectedTab, journalPath: $journalPath)
                         case 2: JournalView(selectedTab: $selectedTab, path: $journalPath, favoritesOnly: $journalFavoritesOnly)
                         case 4: ClassroomView()
-                        default: LearnView()
+                        default: EmptyView()
                         }
                     }
                 }
@@ -96,7 +98,7 @@ struct PlantLifeHome: View {
     }
 }
 
-/// Closes Discover/Journal/Learn and returns to the garden, optionally scrolled to one bed.
+/// Closes Discover/Journal/Classroom and returns to the garden, optionally scrolled to one bed.
 /// Used after planting so the kid lands right where their new plant is growing.
 struct GoToGardenAction {
     let action: (GardenPlot?) -> Void

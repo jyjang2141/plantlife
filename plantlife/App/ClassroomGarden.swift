@@ -167,6 +167,8 @@ struct ClassGardenView: View {
         .background(Theme.background)
         .navigationTitle("Class garden")
         .navigationBarTitleDisplayMode(.inline)
+        // Hides the app's "Back to garden" link here; the back button returns to the class feed.
+        .onAppear { classService.classSubpageOpen = true }
         // Keeps the plant getting thirsty and buggy while the class garden is open,
         // and keeps classmates' copy of it up to date.
         .task(id: code) {
@@ -327,7 +329,7 @@ struct ClassGardenView: View {
                 Button {
                     moveHome(mine)
                 } label: {
-                    Label("Move back home", systemImage: "house")
+                    Label("Return home", systemImage: "house")
                 }
             }
             .buttonStyle(.bordered)
