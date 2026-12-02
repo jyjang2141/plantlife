@@ -98,6 +98,7 @@ enum StoryPrompts {
         }
         if plant.hasCaterpillar { facts.append("A caterpillar is on it right now") }
         if plant.leafHoles > 0 { facts.append("Some leaves are chewed") }
+        if let cause = plant.causeOfDeath { facts.append("It died: \(cause.title.lowercased())") }
         return facts
     }
 
@@ -113,6 +114,7 @@ enum StoryPrompts {
             "Use the real facts from the garden log and the student's own answers. Keep the student's ideas and words where you can.",
             "Don't make up big events that aren't in the log or the answers. Give it a clear beginning, middle and end.",
             "Use a 3rd-grade reading level: short sentences and simple words.",
+            "Always call the plant \"it\" (never he, she or they). Call the student by their nickname instead of he or she.",
             "Reply with only the story: no title, no markdown, 3 to 5 short paragraphs separated by blank lines.",
         ]
         if let author, !author.isEmpty { lines.append("The student's nickname is \(author).") }
@@ -142,6 +144,7 @@ struct StoryWriter {
         You are a friendly storyteller inside a gardening app for kids in 2nd to 5th grade.
         You turn a student's notes about their real plant into a short, cheerful story.
         Keep it true to their notes and the garden log, kind, and safe for kids.
+        The plant is always "it", never he, she or they.
         """
 
     func write(for plant: GardenPlant, author: String?) async throws -> String {

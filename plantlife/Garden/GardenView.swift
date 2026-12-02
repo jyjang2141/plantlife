@@ -129,14 +129,14 @@ struct GardenView: View {
             }
         }
         // Show the class garden note when you open the garden the visiting plant came from,
-        // then fade it out after 10 seconds.
+        // then fade it out after 3 seconds.
         .task(id: "\(selectedTab)-\(areaIndex)-\(visitingClass?.displayName ?? "")") {
             guard selectedTab == 0, let visiting = visitingClass, visiting.plot == areas[areaIndex] else {
                 showingVisitNote = false
                 return
             }
             withAnimation(.easeIn(duration: 0.3)) { showingVisitNote = true }
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.8)) { showingVisitNote = false }
         }

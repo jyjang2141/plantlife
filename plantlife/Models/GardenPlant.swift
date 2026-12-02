@@ -206,6 +206,15 @@ final class GardenPlant {
     var timesPollinated: Int = 0
     var caterpillarsMoved: Int = 0
 
+    // Classroom (the screens are in ClassroomGarden.swift)
+    /// The class code this plant was brought to. "" = it grows in the student's own garden.
+    var classroomCode: String = ""
+    /// Answers to the classroom story questions, as JSON: [StoryPrompts id: answer].
+    var storyAnswersJSON: String = ""
+    /// The story written from the answers and the garden log ("" = not written yet).
+    var storyText: String = ""
+    var storyDate: Date?
+
     // Death (the rules are in the "Dying" section below)
     /// Drinks given while the soil was still wet. Resets once the plant gets thirsty and is watered.
     var extraDrinks: Int = 0

@@ -81,6 +81,11 @@ struct ClassPlant: Codable, Identifiable {
 
     /// The plant's story, once the owner has written it (nil before that, and on older copies).
     var story: String?
+    /// When the plant died (nil = alive), and why (a `CauseOfDeath` raw value).
+    var diedAt: Date?
+    var causeOfDeathRaw: String?
+
+    var isDead: Bool { diedAt != nil }
 
     var displayName: String {
         let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)

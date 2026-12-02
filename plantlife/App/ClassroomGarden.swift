@@ -44,12 +44,14 @@ extension GardenPlant {
                    storyAnswers: storyAnswers,
                    sharedAt: sharedAt,
                    updatedAt: .now,
-                   story: storyText.isEmpty ? nil : storyText)
+                   story: storyText.isEmpty ? nil : storyText,
+                   diedAt: diedAt,
+                   causeOfDeathRaw: causeOfDeathRaw.isEmpty ? nil : causeOfDeathRaw)
     }
 
     /// Changes whenever something classmates can see changes, so we only upload when needed.
     var classSyncKey: String {
-        let dates = [lastWatered, caterpillarSince, ladybugUntil, pollinatorUntil, lastPollinated]
+        let dates = [lastWatered, caterpillarSince, ladybugUntil, pollinatorUntil, lastPollinated, diedAt]
             .map { date in date.map { String(Int($0.timeIntervalSince1970)) } ?? "-" }
         return ([nickname, String(growth), String(leafHoles), String(timesWatered), String(timesPollinated),
                  String(caterpillarsMoved), pollinatorRaw, storyAnswersJSON, storyText] + dates).joined(separator: "|")
@@ -77,6 +79,8 @@ extension ClassPlant {
         plant.timesWatered = timesWatered
         plant.timesPollinated = timesPollinated
         plant.caterpillarsMoved = caterpillarsMoved
+        plant.diedAt = diedAt
+        plant.causeOfDeathRaw = causeOfDeathRaw ?? ""
         return plant
     }
 }
@@ -139,6 +143,7 @@ struct ClassGardenView: View {
     @State private var choosing = false
     @State private var caring: GardenPlant?
     @State private var viewing: IdentifiedClassPlant?
+    @State private var readingStory: GardenPlant?
     @State private var previews = ClassPlantPreviews()
     @State private var lastSyncKey = ""
     @State private var now = Date.now
@@ -186,6 +191,9 @@ struct ClassGardenView: View {
                 moveHome(plant)
             }
         }
+        .sheet(item: $readingStory) { plant in
+            PlantStorySheet(plant: plant)
+        }
         .sheet(item: $viewing) { item in
             // Show the latest copy, in case its owner waters it while we're looking.
             let latest = classService.plants.first { $0.id != nil && $0.id == item.classPlant.id } ?? item.classPlant
@@ -217,15 +225,31 @@ struct ClassGardenView: View {
 
         if let mine = myPlant {
             Section("\(mine.displayName)'s story") {
-                NavigationLink {
-                    ClassStoryView(plant: mine) { sync(mine) }
-                } label: {
-                    LabeledContent {
-                        Text(!mine.storyText.isEmpty ? "Story written!"
-                             : StoryPrompts.isComplete(for: mine) ? "Ready to write"
-                             : "\(StoryPrompts.answeredCount(for: mine)) of \(StoryPrompts.all.count)")
+                if mine.storyText.isEmpty {
+                    NavigationLink {
+                        ClassStoryView(plant: mine, onSave: { sync(mine) })
                     } label: {
-                        Label(mine.storyText.isEmpty ? "Story questions" : "Story", systemImage: "text.book.closed.fill")
+                        LabeledContent {
+                            Text(StoryPrompts.isComplete(for: mine) ? "Ready to write"
+                                 : "\(StoryPrompts.answeredCount(for: mine)) of \(StoryPrompts.all.count)")
+                        } label: {
+                            Label("Story questions", systemImage: "text.book.closed.fill")
+                        }
+                    }
+                } else {
+                    // The story is written: this opens it to read.
+                    Button { readingStory = mine } label: {
+                        LabeledContent {
+                            HStack(spacing: 6) {
+                                Text("Read story")
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        } label: {
+                            Label("Story", systemImage: "text.book.closed.fill")
+                                .foregroundStyle(.primary)
+                        }
                     }
                 }
             }
@@ -264,7 +288,12 @@ struct ClassGardenView: View {
                         Text("\(mine.name) · \(mine.stageName)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        if mine.hasCaterpillar {
+                        if mine.isDead {
+                            Label(mine.causeOfDeath.map { "Died: \($0.title.lowercased())" } ?? "This plant died",
+                                  systemImage: "leaf.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        } else if mine.hasCaterpillar {
                             Label("A caterpillar is chewing it!", systemImage: "exclamationmark.triangle.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Theme.alert)
@@ -325,9 +354,13 @@ struct ClassGardenView: View {
                 Label("Bring a plant to class", systemImage: "plus.circle.fill")
                     .font(.headline)
             }
-            .disabled(homePlants.isEmpty)
-            if homePlants.isEmpty {
-                Text("Grow a plant in your garden first, then bring it here.")
+            .disabled(!homePlants.contains { !$0.isDead })
+            if !homePlants.contains(where: { !$0.isDead }) {
+                Text("Grow a living plant in your garden first, then bring it here.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("First you'll answer a few questions and write your plant's story.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -339,6 +372,16 @@ struct ClassGardenView: View {
     /// Brings a plant from home into the class garden, sending the old one (if any) home.
     private func bring(_ plant: GardenPlant) {
         guard !code.isEmpty else { return }
+        // Dead plants can't join the class garden.
+        guard !plant.isDead else {
+            errorText = "\(plant.displayName) has died, so it can't join the class garden."
+            return
+        }
+        // A plant needs its story before it can join the class garden.
+        guard !plant.storyText.isEmpty else {
+            errorText = "Write \(plant.displayName)'s story first, then you can bring it to class."
+            return
+        }
         if let current = myPlant, current !== plant {
             guard current.comeHome(neighbors: allPlants) else {
                 errorText = "\(current.displayName) can't go home: your \(current.plot.title) already has 9 plants. Make room there first."
@@ -397,6 +440,7 @@ private struct ClassPlantTile: View {
 
     var body: some View {
         let thirsty = plant.isThirsty(at: now)
+        let dead = plant.isDead
         VStack(spacing: 2) {
             PlantWithBugs(plant: plant, droopy: thirsty, size: 64, now: now)
                 .frame(height: 70, alignment: .bottom)
@@ -415,7 +459,15 @@ private struct ClassPlantTile: View {
         .frame(maxWidth: .infinity)
         .background(thirsty ? plant.plot.drySoil : plant.plot.wetSoil, in: RoundedRectangle(cornerRadius: 16))
         .overlay(alignment: .topLeading) {
-            if thirsty {
+            if dead {
+                Text("Died")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.gray, in: Capsule())
+                    .padding(5)
+            } else if thirsty {
                 Text("Thirsty")
                     .font(.caption2.bold())
                     .foregroundStyle(.white)
@@ -427,7 +479,7 @@ private struct ClassPlantTile: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(classPlant.ownerNickname)'s \(classPlant.displayName), \(plant.stageName), \(thirsty ? "thirsty" : "happy")")
+        .accessibilityLabel("\(classPlant.ownerNickname)'s \(classPlant.displayName), \(plant.stageName), \(dead ? "died" : thirsty ? "thirsty" : "happy")")
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -468,8 +520,13 @@ private struct ClassPlantSheet: View {
                         card(title: "How it's doing", icon: "heart.fill") {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("\(plant.name) · \(plant.stageName)")
-                                Text(thirsty ? "Thirsty" : "Happy")
-                                    .foregroundStyle(thirsty ? .orange : .blue)
+                                if plant.isDead {
+                                    Text(plant.causeOfDeath.map { "Died: \($0.title.lowercased())" } ?? "This plant died")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text(thirsty ? "Thirsty" : "Happy")
+                                        .foregroundStyle(thirsty ? .orange : .blue)
+                                }
                                 if plant.hasCaterpillar { Text("A caterpillar is chewing its leaves") }
                                 if plant.hasLadybug(at: timeline.date) { Text("A ladybug is guarding it") }
                                 if let pollinator = plant.pollinator(at: timeline.date) {
@@ -543,34 +600,36 @@ private struct ClassPlantPicker: View {
     let current: GardenPlant?
     let onPick: (GardenPlant) -> Void
     @Environment(\.dismiss) private var dismiss
+    /// Picking a plant always opens its story questions first.
+    @State private var path: [GardenPlant] = []
+
+    private var living: [GardenPlant] { plants.filter { !$0.isDead } }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section {
                     ForEach(plants) { plant in
-                        Button { onPick(plant) } label: {
-                            HStack(spacing: 14) {
-                                PlantSprite(plant: plant, size: 48)
-                                    .frame(width: 56, height: 56)
-                                    .background(plant.plot.wetSoil.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(plant.displayName).font(.headline)
-                                    Text("\(plant.stageName) · \(plant.plot.title)")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
+                        if plant.isDead {
+                            // Dead plants can't join the class garden.
+                            row(plant)
+                                .opacity(0.5)
+                                .accessibilityHint("Can't join the class garden")
+                        } else {
+                            // Every plant goes through its story questions before it can join.
+                            NavigationLink(value: plant) {
+                                row(plant)
                             }
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                     }
                 } footer: {
-                    if let current {
-                        Text("\(current.displayName) will go back to your garden. Story answers stay with each plant.")
-                    } else {
-                        Text("Your plant moves from your garden to the class garden. You can bring it home any time.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Pick a plant, then answer its story questions. It can only join the class garden once its story is written. Plants that died can't join.")
+                        if let current {
+                            Text("\(current.displayName) will go back to your garden. Story answers stay with each plant.")
+                        } else {
+                            Text("Your plant moves from your garden to the class garden. You can bring it home any time.")
+                        }
                     }
                 }
             }
@@ -583,7 +642,43 @@ private struct ClassPlantPicker: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .navigationDestination(for: GardenPlant.self) { plant in
+                ClassStoryView(plant: plant, onSave: {}, bringToClass: { onPick(plant) })
+            }
         }
+        // Only one plant to choose from: go straight to its story questions.
+        .onAppear {
+            if path.isEmpty, living.count == 1 { path = living }
+        }
+    }
+
+    private func row(_ plant: GardenPlant) -> some View {
+        HStack(spacing: 14) {
+            PlantSprite(plant: plant, size: 48)
+                .frame(width: 56, height: 56)
+                .background(plant.plot.wetSoil.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(plant.displayName).font(.headline)
+                Text("\(plant.stageName) · \(plant.plot.title)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if plant.isDead {
+                    Label("This plant has died, so it can't join the class garden", systemImage: "leaf.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                } else if plant.storyText.isEmpty {
+                    Label("Write its story first", systemImage: "pencil.line")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                } else {
+                    Label("Story written, ready for class", systemImage: "checkmark.seal.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.leaf)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -593,16 +688,32 @@ struct ClassStoryView: View {
     let plant: GardenPlant
     /// Called when the kid leaves the page or writes the story, to save and share it.
     let onSave: () -> Void
+    /// Set when the plant is waiting to join the class garden: once its story is written,
+    /// a button brings it to class.
+    var bringToClass: (() -> Void)? = nil
     @Environment(\.modelContext) private var context
     @EnvironmentObject private var classService: ClassService
     @State private var writing = false
     @State private var showingStory = false
     @State private var storyError: String?
+    /// What the kid is typing. Kept here (not saved on every keystroke) so typing stays fast;
+    /// it's saved to the plant a moment after they stop, and when they leave or write the story.
+    @State private var drafts: [String: String] = [:]
+    @State private var loadedDrafts = false
+
+    private var answeredCount: Int {
+        StoryPrompts.all.filter { !(drafts[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+    }
+    private var isComplete: Bool { answeredCount == StoryPrompts.all.count }
 
     var body: some View {
         Form {
             Section {
-                Text("Answer these questions about \(plant.displayName). Your answers and your garden log will become a story about your plant!")
+                Text(bringToClass == nil
+                     ? "Answer these questions about \(plant.displayName). Your answers and your garden log will become a story about your plant!"
+                     : plant.storyText.isEmpty
+                     ? "Before \(plant.displayName) can join the class garden, write its story! Answer all the questions, then tap Write story."
+                     : "\(plant.displayName)'s story is written! Bring it to the class garden with the button at the bottom.")
                     .font(.subheadline)
             }
 
@@ -631,26 +742,29 @@ struct ClassStoryView: View {
             }
 
             Section {
-                if StoryPrompts.isComplete(for: plant) {
-                    Button {
-                        Task { await writeStory() }
-                    } label: {
-                        HStack(spacing: 10) {
-                            if writing {
-                                ProgressView().tint(.white)
-                                Text("Writing your story...")
-                            } else {
-                                Image(systemName: "sparkles")
-                                Text(plant.storyText.isEmpty ? "Write story!" : "Write a new version")
+                if isComplete {
+                    // The story is written once; after that you can read it (no rewrites).
+                    if plant.storyText.isEmpty {
+                        Button {
+                            Task { await writeStory() }
+                        } label: {
+                            HStack(spacing: 10) {
+                                if writing {
+                                    ProgressView().tint(.white)
+                                    Text("Writing your story...")
+                                } else {
+                                    Image(systemName: "sparkles")
+                                    Text("Write story!")
+                                }
                             }
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
                         }
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.leaf)
+                        .disabled(writing)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.leaf)
-                    .disabled(writing)
 
                     if !plant.storyText.isEmpty {
                         Button {
@@ -659,8 +773,22 @@ struct ClassStoryView: View {
                             Label("Read \(plant.displayName)'s story", systemImage: "text.book.closed.fill")
                         }
                     }
+
+                    if let bringToClass, !plant.storyText.isEmpty {
+                        Button {
+                            try? context.save()
+                            bringToClass()
+                        } label: {
+                            Label("Bring \(plant.displayName) to the class garden", systemImage: "person.3.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                    }
                 } else {
-                    Label("\(StoryPrompts.answeredCount(for: plant)) of \(StoryPrompts.all.count) answered. You can come back any time.",
+                    Label("\(answeredCount) of \(StoryPrompts.all.count) answered. You can come back any time.",
                           systemImage: "pencil.line")
                         .foregroundStyle(.secondary)
                 }
@@ -671,7 +799,20 @@ struct ClassStoryView: View {
         .navigationTitle("\(plant.displayName)'s story")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
+        .onAppear {
+            if !loadedDrafts {
+                drafts = plant.storyAnswers
+                loadedDrafts = true
+            }
+        }
+        // Save a second after the kid stops typing.
+        .task(id: drafts) {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            saveDrafts()
+        }
         .onDisappear {
+            saveDrafts()
             try? context.save()
             onSave()
         }
@@ -688,6 +829,7 @@ struct ClassStoryView: View {
 
     /// Turns the answers and the garden log into a story, saves it, and shows it.
     private func writeStory() async {
+        saveDrafts()
         writing = true
         defer { writing = false }
         do {
@@ -703,8 +845,16 @@ struct ClassStoryView: View {
     }
 
     private func answer(for id: String) -> Binding<String> {
-        Binding(get: { plant.storyAnswer(id) },
-                set: { plant.setStoryAnswer($0, for: id) })
+        Binding(get: { drafts[id] ?? "" },
+                set: { drafts[id] = $0 })
+    }
+
+    /// Copies the typed answers onto the plant (only the ones that changed).
+    private func saveDrafts() {
+        guard loadedDrafts else { return }
+        for (id, text) in drafts where plant.storyAnswer(id) != text {
+            plant.setStoryAnswer(text, for: id)
+        }
     }
 }
 
