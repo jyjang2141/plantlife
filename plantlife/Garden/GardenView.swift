@@ -35,6 +35,9 @@ struct GardenView: View {
     @State private var celebrations = 0
     /// The "visiting the class garden" note shows for a few seconds in the plant's own garden.
     @State private var showingVisitNote = false
+    /// The book button's little menu: My journal, Learn, Classroom.
+    @State private var showingBookMenu = false
+    private var tutorial: TutorialController { .shared }
 
     init(selectedTab: Binding<Int>, currentArea: Binding<Int?>) {
         self._selectedTab = selectedTab
@@ -69,12 +72,21 @@ struct GardenView: View {
                 .scrollTargetBehavior(.paging)
                 .defaultScrollAnchor(UnitPoint(x: CGFloat(initialArea) / 2, y: 0.5))
                 .scrollPosition(id: $currentArea, anchor: .center)
-                .scrollDisabled(bugPoint != nil)
+                .scrollDisabled(bugPoint != nil || tutorial.isActive)
 
                 visitorLayer(size: geometry.size)
 
+                // Tapping anywhere else closes the book menu.
+                if showingBookMenu {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture { withAnimation(.spring(duration: 0.25)) { showingBookMenu = false } }
+                        .accessibilityHidden(true)
+                }
+
                 VStack {
                     topBar
+                        .zIndex(1)
                     Spacer()
                     if allPlants.isEmpty {
                         Button { selectedTab = 1 } label: {
@@ -97,6 +109,7 @@ struct GardenView: View {
                     if let message { messageCard(message) }
                     if showingBugs {
                         bugTray(size: geometry.size)
+                            .tutorialAnchor(.bugTray)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     pageControls
@@ -146,6 +159,17 @@ struct GardenView: View {
             withAnimation { message = nil }
         }
         .sensoryFeedback(.success, trigger: celebrations)
+        .onChange(of: selectedTab) { showingBookMenu = false }
+        // The tour moves from the bugs to the classroom: put the tray away.
+        .onChange(of: tutorial.step) { _, step in
+            if step == .classBook, showingBugs {
+                withAnimation(.spring(duration: 0.35)) { showingBugs = false }
+            }
+        }
+        // Closed the tray during the bug step? Point at the ladybug again.
+        .onChange(of: showingBugs) { _, showing in
+            if !showing, tutorial.step == .bugTray { tutorial.go(to: .bugButton) }
+        }
         .alert("Name your garden", isPresented: $renamingGarden) {
             TextField("My garden", text: $newGardenName)
                 .textInputAutocapitalization(.words)
@@ -191,6 +215,7 @@ struct GardenView: View {
             Spacer(minLength: 4)
             Button {
                 withAnimation(.spring(duration: 0.35)) { showingBugs.toggle() }
+                if showingBugs { tutorial.done(.bugButton) }
             } label: {
                 Image(systemName: "ladybug.fill").font(.title2)
                     .foregroundStyle(showingBugs ? Color.white : Theme.alert)
@@ -198,21 +223,76 @@ struct GardenView: View {
                     .background(showingBugs ? Theme.alert : cream, in: Circle())
             }
             .accessibilityLabel(showingBugs ? "Hide bugs" : "Bugs")
-            Button { selectedTab = 1 } label: {
+            .tutorialAnchor(.bugButton)
+            Button {
+                selectedTab = 1
+                tutorial.done(.camera)
+            } label: {
                 Image(systemName: "camera.fill").font(.title2)
                     .frame(width: 48, height: 48).background(cream, in: Circle())
             }
             .accessibilityLabel("Plant Detective")
-            Menu {
-                Button("My journal", systemImage: "book") { selectedTab = 2 }
-                Button("Learn", systemImage: "sparkles") { selectedTab = 3 }
-                Button("Classroom", systemImage: "person.3") { selectedTab = 4 }
+            .tutorialAnchor(.cameraButton)
+            Button {
+                withAnimation(.spring(duration: 0.25)) { showingBookMenu.toggle() }
+                if showingBookMenu {
+                    tutorial.done(.journalBook)
+                    tutorial.done(.classBook)
+                }
             } label: {
-                Image(systemName: "book").font(.title2)
+                Image(systemName: showingBookMenu ? "book.fill" : "book").font(.title2)
                     .frame(width: 48, height: 48).background(cream, in: Circle())
             }
             .accessibilityLabel("Journal and learning")
+            .tutorialAnchor(.bookButton)
+            .overlay(alignment: .topTrailing) {
+                if showingBookMenu {
+                    bookMenu
+                        .offset(y: 58)
+                        .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))
+                }
+            }
         }
+    }
+
+    /// Drops down from the book button. Built from plain views (not a system menu)
+    /// so the tour can spotlight each choice.
+    private var bookMenu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            bookMenuItem("My journal", systemImage: "book", anchor: .journalMenuItem) {
+                selectedTab = 2
+                tutorial.done(.journalMenu)
+            }
+            Divider()
+            bookMenuItem("Learn", systemImage: "sparkles") { selectedTab = 3 }
+            Divider()
+            bookMenuItem("Classroom", systemImage: "person.3", anchor: .classroomMenuItem) {
+                selectedTab = 4
+                tutorial.done(.classMenu)
+            }
+            Divider()
+            bookMenuItem("Replay tour", systemImage: "questionmark.circle") { tutorial.start() }
+        }
+        .frame(width: 210)
+        .background(cream, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+        .fixedSize()
+    }
+
+    private func bookMenuItem(_ title: String, systemImage: String, anchor: TutorialAnchor? = nil,
+                              action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.spring(duration: 0.25)) { showingBookMenu = false }
+            action()
+        } label: {
+            Label(title, systemImage: systemImage)
+                .font(.system(.body, design: .rounded, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.vertical, 13)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .tutorialAnchor(anchor)
     }
 
     private var pageControls: some View {

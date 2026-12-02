@@ -8,6 +8,8 @@ struct PlantingView: View {
     @Query(sort: \GardenPlant.datePlanted) private var allPlants: [GardenPlant]
     @State private var chosenPosition: CGPoint?
     @State private var placementSize = GardenLayout.referenceSize
+    /// Set as this screen starts sliding away, so its copy of the tour's dimming doesn't slide down with it.
+    @State private var closing = false
 
     var body: some View {
         // A plant visiting the classroom garden frees its spot until it comes home.
@@ -20,15 +22,32 @@ struct PlantingView: View {
                                  position: position,
                                  placementSize: placementSize,
                                  onBack: { chosenPosition = nil },
-                                 onClose: { dismiss() })
+                                 onClose: close)
             } else {
                 FreePlantPicker(entry: entry, bed: bed, plants: plants,
                                 onPick: { position, size in
                                     placementSize = size
                                     chosenPosition = position
-                                }, onClose: { dismiss() })
+                                    TutorialController.shared.done(.plantHere)
+                                }, onClose: close)
             }
         }
+        // This screen covers the app, so it carries its own copy of the tour's spotlight.
+        // (The app's copy underneath steps aside while this screen is up: see `TutorialController.coverIsUp`.)
+        .overlay {
+            if !closing { TutorialOverlay(inCover: true) }
+        }
+        .onAppear { TutorialController.shared.coverIsUp = true }
+        .onDisappear { TutorialController.shared.coverIsUp = false }
+        // The garden was full and the tour moved on: close this screen.
+        .onChange(of: TutorialController.shared.step) { old, new in
+            if old == .bedFull, new != nil { close() }
+        }
+    }
+
+    private func close() {
+        closing = true
+        dismiss()
     }
 }
 
@@ -63,6 +82,10 @@ private struct FreePlantPicker: View {
                                                     y: value.location.y / geometry.size.height)
                                 candidate = point
                                 feedback = allowed(point) ? "This spot has room to grow!" : "Choose green ground, away from plants and scenery."
+                            }
+                            .onEnded { _ in
+                                // The tour moves on once the finger lifts on a good spot.
+                                if let candidate, allowed(candidate) { TutorialController.shared.done(.pickSpot) }
                             })
                     if let point = candidate {
                         let valid = allowed(point)
@@ -76,6 +99,7 @@ private struct FreePlantPicker: View {
                 }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
             }
+            .tutorialAnchor(.plantingGround)
             VStack(spacing: 8) {
                 Text(full ? "This garden has nine plants!" : "Where will your plant grow?")
                     .font(.title3.bold())
@@ -98,11 +122,22 @@ private struct FreePlantPicker: View {
                     }
                     .buttonStyle(.borderedProminent).tint(.green)
                     .disabled(candidate.map { !allowed($0) } ?? true)
+                    .tutorialAnchor(.plantHereButton)
                 }
             }
             .padding(12)
         }
         .background(Theme.background)
+        .onAppear {
+            let tutorial = TutorialController.shared
+            // Opened from a step that isn't about planting yet: catch the tour up, so the
+            // spotlight isn't left over the journal page's buttons.
+            if let step = tutorial.step, step.rawValue < TutorialStep.pickSpot.rawValue {
+                tutorial.go(to: .pickSpot)
+            }
+            // No room to practice planting: the tour explains and moves on.
+            if full { tutorial.done(.pickSpot, next: .bedFull) }
+        }
     }
 
     private func allowed(_ point: CGPoint) -> Bool {
@@ -178,6 +213,7 @@ private struct PlantingActivity: View {
             StepTracker(current: step.rawValue)
             instruction
             soil
+                .tutorialAnchor(.plantingSoil)
             if let hint { HintCard(text: hint) }
             tray
         }
@@ -187,6 +223,17 @@ private struct PlantingActivity: View {
         .overlay { toolCursor }
         .sensoryFeedback(.impact(weight: .light), trigger: ticks)
         .sensoryFeedback(.success, trigger: cheers)
+        // Each planting step the kid finishes moves the tour's note along with it.
+        .onChange(of: step) { _, newStep in
+            let tutorial = TutorialController.shared
+            switch newStep {
+            case .seed:  tutorial.done(.dig)
+            case .cover: tutorial.done(.seed)
+            case .water: tutorial.done(.cover)
+            case .done:  tutorial.done(.water)
+            case .dig:   break
+            }
+        }
         // Fills the water bar while the can is held over the soil, even if the finger stops moving.
         .task(id: isPouring) {
             guard isPouring else { return }
@@ -290,6 +337,7 @@ private struct PlantingActivity: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.leaf)
+                .tutorialAnchor(.allDoneButton)
             } else {
                 HStack(spacing: 14) {
                     ZStack {
@@ -320,6 +368,7 @@ private struct PlantingActivity: View {
                 .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
                 // VoiceOver users finish each step with an action on the soil instead.
                 .accessibilityHidden(true)
+                .tutorialAnchor(.plantingTray)
             }
         }
     }

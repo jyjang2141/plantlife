@@ -66,7 +66,26 @@ struct PlantLifeHome: View {
                 }
             }
         }
+        .overlay { TutorialOverlay() }
         .tint(.green)
+        .onAppear { TutorialController.shared.startIfNeeded() }
+        // The tour starts, and moves from the Journal to the bugs, back in the garden.
+        .onChange(of: TutorialController.shared.step) { old, step in
+            // Finishing the tour brings the kid home to the garden.
+            if old == .finish, step == nil {
+                journalPath = []
+                selectedTab = 0
+            }
+            switch step {
+            case .welcome?, .bugButton?:
+                journalPath = []
+                selectedTab = 0
+            case .journalList?:
+                journalFavoritesOnly = false
+            default:
+                break
+            }
+        }
         .environment(\.goToGarden, GoToGardenAction { bed in
             journalPath = []
             selectedTab = 0

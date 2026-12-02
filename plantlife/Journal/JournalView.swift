@@ -59,6 +59,8 @@ struct JournalView: View {
                                 NavigationLink(value: entry) {
                                     JournalRow(entry: entry)
                                 }
+                                // The tour points at its practice plant (or the newest plant, if that's gone).
+                                .tutorialAnchor(entry.persistentModelID == tourEntryID ? .journalSampleRow : nil)
                             }
                             .onDelete(perform: delete)
                         } header: {
@@ -66,6 +68,7 @@ struct JournalView: View {
                         }
                     }
                     .scrollContentBackground(.hidden)
+                    .scrollDisabled(TutorialController.shared.isActive)
                     // Pull the list up close under the "My Journal" title.
                     .contentMargins(.top, 4, for: .scrollContent)
                     .listSectionSpacing(.compact)
@@ -95,6 +98,12 @@ struct JournalView: View {
                 JournalComparisonView(entries: entries)
             }
         }
+    }
+
+    private var tourEntryID: PersistentIdentifier? {
+        let sample = TutorialController.shared.sampleEntryID
+        if let sample, filtered.contains(where: { $0.persistentModelID == sample }) { return sample }
+        return filtered.first?.persistentModelID
     }
 
     private func delete(at offsets: IndexSet) {
