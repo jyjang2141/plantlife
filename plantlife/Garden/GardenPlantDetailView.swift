@@ -15,6 +15,10 @@ struct GardenPlantDetailView: View {
     /// True when it's the student's plant in the classroom garden: "remove" sends it back home instead.
     var inClassroom = false
     let onRemove: () -> Void
+    /// Classroom only: swap in a different plant from home.
+    var onChangePlant: (() -> Void)? = nil
+    /// Classroom only: false when there's no other living plant at home to swap in.
+    var canChangePlant = true
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -32,6 +36,7 @@ struct GardenPlantDetailView: View {
     @State private var wateringProgress = 0.0
     @State private var renaming = false
     @State private var newName = ""
+    @State private var showingStory = false
 
     /// The journal page saved at the same moment this plant was planted.
     private var journalEntry: JournalEntry? {
@@ -47,7 +52,15 @@ struct GardenPlantDetailView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     ScrollView {
                         VStack(spacing: 18) {
-                            header(now: timeline.date, careHeight: viewport.size.height * 0.73)
+                            // In the class garden, the story sits right under the plant's name.
+                            if inClassroom {
+                                storyButton
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .tint(Theme.leaf)
+                            }
+                            // A little smaller in the class garden, to make room for the class buttons.
+                            header(now: timeline.date, careHeight: viewport.size.height * (inClassroom ? 0.62 : 0.73))
                                 .zIndex(1)   // a dragged bug stays on top of the cards below
                             growthCard
                             if !plant.isDead { bugsCard(now: timeline.date) }
@@ -112,6 +125,9 @@ struct GardenPlantDetailView: View {
             } message: {
                 Text("Give your \(plant.name.lowercased()) a name. Leave it empty to call it \(plant.name).")
             }
+            .sheet(isPresented: $showingStory) {
+                PlantStorySheet(plant: plant)
+            }
         }
         .presentationDetents([.large], selection: $detent)
         .presentationDragIndicator(.visible)
@@ -155,12 +171,60 @@ struct GardenPlantDetailView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
-            } else {
+            } else if !inClassroom {
                 Label("Happy. Thirsty again in \(timeLeft(now: now)). Don't water it yet!", systemImage: "drop.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.blue)
             }
+
+            if inClassroom { classroomButtons }
         }
+    }
+
+    /// Class garden: "Read story" (or "Write its story" if there isn't one yet).
+    @ViewBuilder private var storyButton: some View {
+        if plant.storyText.isEmpty {
+            NavigationLink {
+                ClassStoryView(plant: plant, onSave: {})
+            } label: {
+                Label("Write its story", systemImage: "text.book.closed.fill")
+            }
+        } else {
+            Button {
+                showingStory = true
+            } label: {
+                Label("Read story", systemImage: "text.book.closed.fill")
+            }
+        }
+    }
+
+    /// Class garden: swap in another plant, or take this one home.
+    private var classroomButtons: some View {
+        HStack(spacing: 12) {
+            Button {
+                onChangePlant?()
+            } label: {
+                Label("Change plant", systemImage: "arrow.left.arrow.right")
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(onChangePlant == nil || !canChangePlant)
+            Button {
+                confirmRemove = true
+            } label: {
+                Label("Return home", systemImage: "house")
+                    .frame(maxWidth: .infinity)
+            }
+            .confirmationDialog("Move \(plant.displayName) back to your garden?",
+                                isPresented: $confirmRemove, titleVisibility: .visible) {
+                Button("Move back home") { onRemove() }
+            } message: {
+                Text("It will leave the class garden and grow in your own garden again. Its story stays with it.")
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .tint(Theme.leaf)
+        .font(.subheadline.weight(.semibold))
     }
 
     /// The plant's name. Tap it to give the plant a nickname.
@@ -234,9 +298,14 @@ struct GardenPlantDetailView: View {
             }
             .frame(height: height)
             if !plant.isDead {
-                ProgressView(value: wateringProgress).tint(thirsty ? Theme.water : .orange)
-                Button("Water my plant") { waterPlant() }
-                    .accessibilityHint("An alternative to dragging the watering can")
+                // In the class garden, the bar only shows while watering and the button only when thirsty.
+                if !inClassroom || thirsty || isWatering {
+                    ProgressView(value: wateringProgress).tint(thirsty ? Theme.water : .orange)
+                }
+                if !inClassroom || thirsty {
+                    Button("Water my plant") { waterPlant() }
+                        .accessibilityHint("An alternative to dragging the watering can")
+                }
             }
         }
     }
@@ -474,6 +543,7 @@ struct GardenPlantDetailView: View {
                 .tint(.green)
             }
 
+            if !inClassroom {
             Button(role: inClassroom ? nil : ButtonRole.destructive) {
                 confirmRemove = true
             } label: {
@@ -495,6 +565,7 @@ struct GardenPlantDetailView: View {
                 Text(inClassroom
                      ? "It will leave the class garden and grow in your own garden again. Its story answers stay with it."
                      : "It will stay in your Journal.")
+            }
             }
         }
     }

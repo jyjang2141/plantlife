@@ -170,143 +170,6 @@ struct JoinClassView: View {
     }
 }
 
-struct ClassFeedView: View {
-    @EnvironmentObject private var classService: ClassService
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \GardenPlant.datePlanted) private var allPlants: [GardenPlant]
-    @State private var showingNewEntry = false
-
-    var body: some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Class code")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Text(classService.classCode ?? "")
-                            .font(.system(.largeTitle, design: .monospaced).bold())
-                        Spacer()
-                        ShareLink(item: "Join my PlantLife class with code \(classService.classCode ?? "")") {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                    }
-                }
-            }
-
-            Section("Classmates (\(classService.members.count))") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
-                        ForEach(classService.members) { member in
-                            VStack {
-                                Text(member.avatar).font(.largeTitle)
-                                Text(member.nickname).font(.caption).lineLimit(1)
-                            }
-                            .frame(width: 64)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-
-            ClassGardenLink()
-
-            Section("Class timeline") {
-                if classService.entries.isEmpty {
-                    Text("No posts yet. Tap + to share what you did for your plant.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(classService.entries) { entry in
-                    EntryRow(entry: entry, avatar: avatar(for: entry))
-                }
-            }
-
-            if let error = classService.errorMessage {
-                Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                }
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingNewEntry = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-            }
-            ToolbarItem(placement: .secondaryAction) {
-                Button("Leave class", role: .destructive) {
-                    Task { await leave() }
-                }
-            }
-        }
-        .sheet(isPresented: $showingNewEntry) {
-            NewEntrySheet()
-        }
-        // A plant left in a different class (from before joining this one) comes home.
-        .task(id: classService.classCode) {
-            guard let code = classService.classCode else { return }
-            var changed = false
-            for plant in allPlants where plant.isInClassroom && plant.classroomCode != code {
-                plant.comeHome(neighbors: allPlants, evenIfFull: true)
-                changed = true
-            }
-            if changed { try? modelContext.save() }
-        }
-        // Back on the feed: show the app's "Back to garden" link again.
-        .onAppear { classService.classSubpageOpen = false }
-    }
-
-    /// Leaving the class sends your class plant back to your garden.
-    private func leave() async {
-        for plant in allPlants where plant.isInClassroom {
-            plant.comeHome(neighbors: allPlants, evenIfFull: true)
-        }
-        try? modelContext.save()
-        await classService.leaveClass()
-    }
-
-    private func avatar(for entry: CareEntry) -> String {
-        classService.members.first { $0.id == entry.authorID }?.avatar ?? "🌱"
-    }
-}
-
-struct EntryRow: View {
-    let entry: CareEntry
-    let avatar: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(avatar).font(.title)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(entry.authorNickname).bold()
-                    Spacer()
-                    Text(entry.createdAt.formatted(.relative(presentation: .named)))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Label("\(entry.kind.title) · \(entry.plantName)", systemImage: entry.kind.symbol)
-                    .font(.subheadline)
-                    .foregroundStyle(.green)
-                if !entry.note.isEmpty {
-                    Text(entry.note)
-                }
-                if let data = entry.thumbnail, let image = UIImage(data: data) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
 struct NewEntrySheet: View {
     @EnvironmentObject private var classService: ClassService
     @Environment(\.dismiss) private var dismiss
@@ -327,7 +190,7 @@ struct NewEntrySheet: View {
 
                 Section("What happened?") {
                     Picker("Type", selection: $kind) {
-                        ForEach(CareEntry.Kind.allCases, id: \.self) { kind in
+                        ForEach(CareEntry.Kind.postable, id: \.self) { kind in
                             Label(kind.title, systemImage: kind.symbol).tag(kind)
                         }
                     }
@@ -404,6 +267,9 @@ extension CareEntry.Kind {
         case .photo:      return "Photo"
         case .problem:    return "Problem"
         case .reflection: return "Reflection"
+        case .joined:     return "Joined the class"
+        case .grown:      return "Fully grown"
+        case .died:       return "Plant died"
         }
     }
 
@@ -416,6 +282,9 @@ extension CareEntry.Kind {
         case .photo:      return "camera"
         case .problem:    return "exclamationmark.triangle"
         case .reflection: return "text.bubble"
+        case .joined:     return "hand.wave.fill"
+        case .grown:      return "sparkles"
+        case .died:       return "leaf.fill"
         }
     }
 
@@ -428,6 +297,7 @@ extension CareEntry.Kind {
         case .photo:      return "What do you notice about your plant today?"
         case .problem:    return "What happened? What do you think caused it? What did you do?"
         case .reflection: return "What have you learned? What would you do differently?"
+        case .joined, .grown, .died: return ""
         }
     }
 }

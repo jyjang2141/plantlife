@@ -107,28 +107,17 @@ final class ClassPlantPreviews {
     }
 }
 
-// MARK: - The row in the class feed that opens the class garden
+// MARK: - Timeline updates for my class plant
 
-struct ClassGardenLink: View {
-    @EnvironmentObject private var classService: ClassService
-
-    var body: some View {
-        Section {
-            NavigationLink {
-                ClassGardenView()
-            } label: {
-                LabeledContent {
-                    Text(classService.plants.count == 1 ? "1 plant" : "\(classService.plants.count) plants")
-                } label: {
-                    Label("Class garden", systemImage: "leaf.fill")
-                }
-            }
-        } footer: {
-            if let mine = classService.myClassPlant {
-                Text("You brought \(mine.displayName). Tap to care for it and answer its story questions.")
-            } else {
-                Text("Bring one plant from your garden to share with the class.")
-            }
+extension ClassService {
+    /// Posts "fully grown" or "died" to the class timeline for my class plant (once each).
+    func postMilestones(for plant: GardenPlant) {
+        let key = String(Int(plant.datePlanted.timeIntervalSince1970))
+        if plant.isDead {
+            postEventOnce(.died, plantName: plant.displayName,
+                          note: plant.causeOfDeath?.title ?? "", key: key)
+        } else if plant.growth >= plant.maxGrowth {
+            postEventOnce(.grown, plantName: plant.displayName, note: "", key: key)
         }
     }
 }
@@ -143,7 +132,8 @@ struct ClassGardenView: View {
     @State private var choosing = false
     @State private var caring: GardenPlant?
     @State private var viewing: IdentifiedClassPlant?
-    @State private var readingStory: GardenPlant?
+    /// Set when "Change plant" is tapped in the plant card: the picker opens once the card closes.
+    @State private var changeAfterClose = false
     @State private var previews = ClassPlantPreviews()
     @State private var lastSyncKey = ""
     @State private var now = Date.now
@@ -175,7 +165,10 @@ struct ClassGardenView: View {
             while !Task.isCancelled {
                 BugRules.update(allPlants)
                 now = .now
-                if let mine = myPlant { sync(mine) }
+                if let mine = myPlant {
+                    sync(mine)
+                    classService.postMilestones(for: mine)
+                }
                 do { try await Task.sleep(for: .seconds(10)) } catch { break }
             }
         }
@@ -187,14 +180,18 @@ struct ClassGardenView: View {
         }
         .sheet(item: $caring, onDismiss: {
             if let mine = myPlant { sync(mine) }
+            if changeAfterClose {
+                changeAfterClose = false
+                choosing = true
+            }
         }) { plant in
-            GardenPlantDetailView(plant: plant, inClassroom: true) {
+            GardenPlantDetailView(plant: plant, inClassroom: true, onRemove: {
                 caring = nil
                 moveHome(plant)
-            }
-        }
-        .sheet(item: $readingStory) { plant in
-            PlantStorySheet(plant: plant)
+            }, onChangePlant: {
+                changeAfterClose = true
+                caring = nil
+            }, canChangePlant: homePlants.contains(where: { !$0.isDead }))
         }
         .sheet(item: $viewing) { item in
             // Show the latest copy, in case its owner waters it while we're looking.
@@ -218,155 +215,75 @@ struct ClassGardenView: View {
         }
 
         Section {
-            myPlantRows
-        } header: {
-            Text("My class plant")
-        } footer: {
-            Text("Each student brings one plant from their garden. Only you can care for yours.")
-        }
-
-        if let mine = myPlant {
-            Section("\(mine.displayName)'s story") {
-                if mine.storyText.isEmpty {
-                    NavigationLink {
-                        ClassStoryView(plant: mine, onSave: { sync(mine) })
-                    } label: {
-                        LabeledContent {
-                            Text(StoryPrompts.isComplete(for: mine) ? "Ready to write"
-                                 : "\(StoryPrompts.answeredCount(for: mine)) of \(StoryPrompts.all.count)")
-                        } label: {
-                            Label("Story questions", systemImage: "text.book.closed.fill")
-                        }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 12) {
+                // My plant is pinned first. Tap it for everything about it: care, story, change, return home.
+                if let mine = myPlant {
+                    Button { caring = mine } label: {
+                        ClassPlantTile(classPlant: mine.classSnapshot(ownerNickname: "You",
+                                                                      ownerAvatar: classService.myAvatar ?? "🌱",
+                                                                      sharedAt: .now),
+                                       plant: mine, now: now, isMine: true)
                     }
-                } else {
-                    // The story is written: this opens it to read.
-                    Button { readingStory = mine } label: {
-                        LabeledContent {
-                            HStack(spacing: 6) {
-                                Text("Read story")
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        } label: {
-                            Label("Story", systemImage: "text.book.closed.fill")
-                                .foregroundStyle(.primary)
-                        }
+                    .buttonStyle(.plain)
+                } else if classService.myClassPlant == nil {
+                    Button { choosing = true } label: { bringTile }
+                        .buttonStyle(.plain)
+                        .disabled(!homePlants.contains { !$0.isDead })
+                }
+                ForEach(classmatesPlants) { classPlant in
+                    Button { viewing = IdentifiedClassPlant(classPlant: classPlant) } label: {
+                        ClassPlantTile(classPlant: classPlant,
+                                       plant: previews.plant(for: classPlant), now: now)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 4)
+
+            if myPlant == nil, let elsewhere = classService.myClassPlant {
+                // Brought to class from another phone or iPad: it can only be cared for there.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(elsewhere.displayName) is in the class garden")
+                        .font(.headline)
+                    Text("You brought it from another device. Care for it there, or take it out here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Take it out of the class garden", role: .destructive) {
+                    Task {
+                        do { try await classService.removeMyPlant() }
+                        catch { errorText = classGardenErrorText(error.localizedDescription) }
                     }
                 }
             }
-        }
-
-        Section("Class garden (\(classmatesPlants.count))") {
-            if classmatesPlants.isEmpty {
-                Text("No classmates have brought a plant yet.")
-                    .foregroundStyle(.secondary)
+        } header: {
+            Text("Class garden (\((myPlant == nil ? 0 : 1) + classmatesPlants.count))")
+        } footer: {
+            if myPlant != nil {
+                Text("Tap your plant to care for it, read its story, change it or take it home. Only you can care for yours.")
+            } else if !homePlants.contains(where: { !$0.isDead }) {
+                Text("Grow a living plant in your garden first, then bring it here.")
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 12) {
-                    ForEach(classmatesPlants) { classPlant in
-                        Button { viewing = IdentifiedClassPlant(classPlant: classPlant) } label: {
-                            ClassPlantTile(classPlant: classPlant,
-                                           plant: previews.plant(for: classPlant), now: now)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 4)
+                Text("Each student brings one plant. First you'll answer a few questions and write its story.")
             }
         }
     }
 
-    @ViewBuilder private var myPlantRows: some View {
-        if let mine = myPlant {
-            let thirsty = mine.isThirsty(at: now)
-            Button { caring = mine } label: {
-                HStack(spacing: 14) {
-                    PlantWithBugs(plant: mine, droopy: thirsty, size: 64, now: now)
-                        .frame(width: 72, height: 72)
-                        .background(thirsty ? mine.plot.drySoil : mine.plot.wetSoil,
-                                    in: RoundedRectangle(cornerRadius: 14))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(mine.displayName).font(.headline)
-                        Text("\(mine.name) · \(mine.stageName)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        if mine.isDead {
-                            Label(mine.causeOfDeath.map { "Died: \($0.title.lowercased())" } ?? "This plant died",
-                                  systemImage: "leaf.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        } else if mine.hasCaterpillar {
-                            Label("A caterpillar is chewing it!", systemImage: "exclamationmark.triangle.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.alert)
-                        } else if thirsty {
-                            Label("Thirsty! Tap to water it.", systemImage: "drop")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.orange)
-                        } else {
-                            Label("Happy", systemImage: "drop.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(.blue)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Care for your plant")
-
-            HStack {
-                Button {
-                    choosing = true
-                } label: {
-                    Label("Change plant", systemImage: "arrow.left.arrow.right")
-                }
-                .disabled(homePlants.isEmpty)
-                Spacer()
-                Button {
-                    moveHome(mine)
-                } label: {
-                    Label("Return home", systemImage: "house")
-                }
-            }
-            .buttonStyle(.bordered)
-            .font(.subheadline)
-        } else if let elsewhere = classService.myClassPlant {
-            // Brought to class from another phone or iPad: it can only be cared for there.
-            VStack(alignment: .leading, spacing: 6) {
-                Text("\(elsewhere.displayName) is in the class garden")
-                    .font(.headline)
-                Text("You brought it from another device. Care for it there, or take it out here.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Button("Take it out of the class garden", role: .destructive) {
-                Task {
-                    do { try await classService.removeMyPlant() }
-                    catch { errorText = classGardenErrorText(error.localizedDescription) }
-                }
-            }
-        } else {
-            Button {
-                choosing = true
-            } label: {
-                Label("Bring a plant to class", systemImage: "plus.circle.fill")
-                    .font(.headline)
-            }
-            .disabled(!homePlants.contains { !$0.isDead })
-            if !homePlants.contains(where: { !$0.isDead }) {
-                Text("Grow a living plant in your garden first, then bring it here.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("First you'll answer a few questions and write your plant's story.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+    /// The first spot in the grid when you haven't brought a plant yet.
+    private var bringTile: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: 34))
+                .foregroundStyle(Theme.leaf)
+            Text("Bring a plant")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
         }
+        .frame(maxWidth: .infinity, minHeight: 112)
+        .background(RoundedRectangle(cornerRadius: 16)
+            .strokeBorder(Theme.leaf.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .accessibilityLabel("Bring a plant to class")
     }
 
     // MARK: Actions
@@ -439,6 +356,8 @@ private struct ClassPlantTile: View {
     let classPlant: ClassPlant
     let plant: GardenPlant
     let now: Date
+    /// My own plant: pinned first, with a green outline and a pin.
+    var isMine = false
 
     var body: some View {
         let thirsty = plant.isThirsty(at: now)
@@ -479,9 +398,24 @@ private struct ClassPlantTile: View {
                     .padding(5)
             }
         }
+        .overlay {
+            if isMine {
+                RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.leaf, lineWidth: 3)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if isMine {
+                Image(systemName: "pin.fill")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .padding(5)
+                    .background(Theme.leaf, in: Circle())
+                    .padding(4)
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(classPlant.ownerNickname)'s \(classPlant.displayName), \(plant.stageName), \(dead ? "died" : thirsty ? "thirsty" : "happy")")
+        .accessibilityLabel("\(isMine ? "Your" : classPlant.ownerNickname + "'s") \(classPlant.displayName), \(plant.stageName), \(dead ? "died" : thirsty ? "thirsty" : "happy")")
         .accessibilityAddTraits(.isButton)
     }
 }

@@ -31,6 +31,13 @@ struct Member: Codable, Identifiable {
 struct CareEntry: Codable, Identifiable {
     enum Kind: String, Codable, CaseIterable {
         case water, move, repot, fertilize, photo, problem, reflection
+        // Posted by the app (not the student): joined the class, class plant fully grown or died.
+        case joined, grown, died
+
+        /// Kinds a student can choose when they write a post.
+        static var postable: [Kind] { [.water, .move, .repot, .fertilize, .photo, .problem, .reflection] }
+        /// Updates the app posts on its own.
+        var isEvent: Bool { [.joined, .grown, .died].contains(self) }
     }
 
     @DocumentID var id: String?
@@ -41,6 +48,8 @@ struct CareEntry: Codable, Identifiable {
     var note: String
     var createdAt: Date
     var thumbnail: Data?
+    /// Classmates' reactions: [their uid: emoji]. One reaction each.
+    var reactions: [String: String]? = nil
 }
 
 /// A student's plant in the classroom garden. The real plant lives on the owner's device
@@ -127,6 +136,11 @@ final class ClassService: ObservableObject {
     private var plantsRetryTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private let savedCodeKey = "savedClassCode"
+    /// Timeline events this device has already posted (so "fully grown" is only posted once).
+    private let postedEventsKey = "postedClassEvents"
+
+    /// The emoji classmates can react with.
+    static let reactionChoices = ["❤️", "👏", "🌱", "😮", "😢"]
 
     var uid: String? { Auth.auth().currentUser?.uid }
     var myNickname: String? { members.first { $0.id == uid }?.nickname }
@@ -165,6 +179,7 @@ final class ClassService: ObservableObject {
             try await ref.setData(Firestore.Encoder().encode(group))
             try await addSelfAsMember(code: code, nickname: nickname, avatar: avatar)
             try await enter(code: code)
+            postEventOnce(.joined, plantName: "", note: "", key: "class", nickname: nickname)
             return code
         }
         throw ClassError.couldNotMakeCode
@@ -179,6 +194,7 @@ final class ClassService: ObservableObject {
 
         try await addSelfAsMember(code: code, nickname: nickname, avatar: avatar)
         try await enter(code: code)
+        postEventOnce(.joined, plantName: "", note: "", key: "class", nickname: nickname)
     }
 
     func leaveClass() async {
@@ -213,6 +229,51 @@ final class ClassService: ObservableObject {
         )
         _ = try db.collection("classes").document(code)
             .collection("entries").addDocument(from: entry)
+    }
+
+    /// Posts an app update to the timeline (joined, fully grown, died) the first time only.
+    /// The doc ID is fixed per event, so even a retry can't post it twice.
+    func postEventOnce(_ kind: CareEntry.Kind, plantName: String, note: String, key: String,
+                       nickname: String? = nil) {
+        guard let code = classCode, let uid else { return }
+        let docID = "\(kind.rawValue)-\(uid)-\(key)"
+        let token = "\(code)/\(docID)"
+        var posted = Set(UserDefaults.standard.stringArray(forKey: postedEventsKey) ?? [])
+        guard !posted.contains(token) else { return }
+        posted.insert(token)
+        UserDefaults.standard.set(Array(posted), forKey: postedEventsKey)
+
+        let entry = CareEntry(authorID: uid,
+                              authorNickname: nickname ?? myNickname ?? "Student",
+                              plantName: plantName,
+                              kind: kind,
+                              note: note,
+                              createdAt: .now,
+                              thumbnail: nil)
+        let ref = db.collection("classes").document(code).collection("entries").document(docID)
+        Task {
+            do { try await ref.setData(Firestore.Encoder().encode(entry)) }
+            catch {
+                // Let it try again next time.
+                var again = Set(UserDefaults.standard.stringArray(forKey: postedEventsKey) ?? [])
+                again.remove(token)
+                UserDefaults.standard.set(Array(again), forKey: postedEventsKey)
+            }
+        }
+    }
+
+    /// Adds, changes or takes back this student's reaction on a classmate's update.
+    /// Tapping the same emoji again takes it back.
+    func react(to entry: CareEntry, with emoji: String) {
+        guard let code = classCode, let uid, let id = entry.id, entry.authorID != uid else { return }
+        let ref = db.collection("classes").document(code).collection("entries").document(id)
+        let value: Any
+        if entry.reactions?[uid] == emoji {
+            value = FieldValue.delete()
+        } else {
+            value = emoji
+        }
+        Task { try? await ref.updateData(["reactions.\(uid)": value]) }
     }
 
     /// Puts this student's plant in the class garden, or updates it. The doc ID is their uid,
