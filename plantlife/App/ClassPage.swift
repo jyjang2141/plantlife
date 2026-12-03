@@ -66,6 +66,16 @@ struct ClassFeedView: View {
                              avatar: avatar(for: entry),
                              myID: classService.uid,
                              onReact: { emoji in classService.react(to: entry, with: emoji) })
+                        // Slide your own post to the left to delete it.
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if entry.authorID == classService.uid {
+                                Button(role: .destructive) {
+                                    withAnimation { classService.deleteEntry(entry) }
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
                 }
             } header: {
                 HStack {
@@ -346,6 +356,13 @@ struct EntryRow: View {
             Label(entry.note.isEmpty ? "\(entry.plantName) died" : "\(entry.plantName) died: \(entry.note.lowercased())",
                   systemImage: entry.kind.symbol)
                 .foregroundStyle(.secondary)
+        case .added:
+            Label("Brought \(entry.plantName) to the class garden", systemImage: entry.kind.symbol)
+                .foregroundStyle(Theme.leaf)
+        case .swapped:
+            Label(entry.note.isEmpty ? "Swapped in \(entry.plantName)" : "Swapped \(entry.note) for \(entry.plantName)",
+                  systemImage: entry.kind.symbol)
+                .foregroundStyle(Theme.leaf)
         default:
             Label("\(entry.kind.title) · \(entry.plantName)", systemImage: entry.kind.symbol)
                 .foregroundStyle(.green)

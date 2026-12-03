@@ -30,14 +30,15 @@ struct Member: Codable, Identifiable {
 
 struct CareEntry: Codable, Identifiable {
     enum Kind: String, Codable, CaseIterable {
-        case water, move, repot, fertilize, photo, problem, reflection
-        // Posted by the app (not the student): joined the class, class plant fully grown or died.
-        case joined, grown, died
+        case water, photo, problem, reflection
+        // Posted by the app (not the student): joined the class, class plant fully grown or died,
+        // brought a plant to the class garden, swapped it for another.
+        case joined, grown, died, added, swapped
 
         /// Kinds a student can choose when they write a post.
-        static var postable: [Kind] { [.water, .move, .repot, .fertilize, .photo, .problem, .reflection] }
+        static var postable: [Kind] { [.water, .photo, .problem, .reflection] }
         /// Updates the app posts on its own.
-        var isEvent: Bool { [.joined, .grown, .died].contains(self) }
+        var isEvent: Bool { [.joined, .grown, .died, .added, .swapped].contains(self) }
     }
 
     @DocumentID var id: String?
@@ -260,6 +261,28 @@ final class ClassService: ObservableObject {
                 UserDefaults.standard.set(Array(again), forKey: postedEventsKey)
             }
         }
+    }
+
+    /// Posts an app update to the timeline that can happen more than once
+    /// (bringing a plant to the class garden, swapping it for another).
+    func postEvent(_ kind: CareEntry.Kind, plantName: String, note: String = "") {
+        guard let code = classCode, let uid else { return }
+        let entry = CareEntry(authorID: uid,
+                              authorNickname: myNickname ?? "Student",
+                              plantName: plantName,
+                              kind: kind,
+                              note: note,
+                              createdAt: .now,
+                              thumbnail: nil)
+        let ref = db.collection("classes").document(code).collection("entries").document()
+        Task { try? await ref.setData(Firestore.Encoder().encode(entry)) }
+    }
+
+    /// Deletes one of this student's own timeline posts.
+    func deleteEntry(_ entry: CareEntry) {
+        guard let code = classCode, let uid, let id = entry.id, entry.authorID == uid else { return }
+        let ref = db.collection("classes").document(code).collection("entries").document(id)
+        Task { try? await ref.delete() }
     }
 
     /// Adds, changes or takes back this student's reaction on a classmate's update.

@@ -261,43 +261,38 @@ extension CareEntry.Kind {
     var title: String {
         switch self {
         case .water:      return "Watered"
-        case .move:       return "Moved"
-        case .repot:      return "Repotted"
-        case .fertilize:  return "Fertilized"
         case .photo:      return "Photo"
         case .problem:    return "Problem"
         case .reflection: return "Reflection"
         case .joined:     return "Joined the class"
         case .grown:      return "Fully grown"
         case .died:       return "Plant died"
+        case .added:      return "Brought a plant"
+        case .swapped:    return "Swapped plants"
         }
     }
 
     var symbol: String {
         switch self {
         case .water:      return "drop.fill"
-        case .move:       return "sun.max"
-        case .repot:      return "shippingbox"
-        case .fertilize:  return "leaf"
         case .photo:      return "camera"
         case .problem:    return "exclamationmark.triangle"
         case .reflection: return "text.bubble"
         case .joined:     return "hand.wave.fill"
         case .grown:      return "sparkles"
         case .died:       return "leaf.fill"
+        case .added:      return "plus.circle.fill"
+        case .swapped:    return "arrow.left.arrow.right"
         }
     }
 
     var prompt: String {
         switch self {
         case .water:      return "Why did you water today? (e.g. soil was dry 2 cm down)"
-        case .move:       return "Where did you move it, and why?"
-        case .repot:      return "Why did it need a new pot?"
-        case .fertilize:  return "What did you use, and why now?"
         case .photo:      return "What do you notice about your plant today?"
         case .problem:    return "What happened? What do you think caused it? What did you do?"
         case .reflection: return "What have you learned? What would you do differently?"
-        case .joined, .grown, .died: return ""
+        case .joined, .grown, .died, .added, .swapped: return ""
         }
     }
 }

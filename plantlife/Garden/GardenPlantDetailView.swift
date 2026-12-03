@@ -55,8 +55,8 @@ struct GardenPlantDetailView: View {
                             // In the class garden, the story sits right under the plant's name.
                             if inClassroom {
                                 storyButton
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.large)
                                     .tint(Theme.leaf)
                             }
                             // A little smaller in the class garden, to make room for the class buttons.
@@ -188,12 +188,16 @@ struct GardenPlantDetailView: View {
                 ClassStoryView(plant: plant, onSave: {})
             } label: {
                 Label("Write its story", systemImage: "text.book.closed.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
             }
         } else {
             Button {
                 showingStory = true
             } label: {
                 Label("Read story", systemImage: "text.book.closed.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
             }
         }
     }

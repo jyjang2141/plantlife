@@ -301,7 +301,8 @@ struct ClassGardenView: View {
             errorText = "Write \(plant.displayName)'s story first, then you can bring it to class."
             return
         }
-        if let current = myPlant, current !== plant {
+        let previous = myPlant
+        if let current = previous, current !== plant {
             guard current.comeHome(neighbors: allPlants) else {
                 errorText = "\(current.displayName) can't go home: your \(current.plot.title) already has 9 plants. Make room there first."
                 return
@@ -310,6 +311,12 @@ struct ClassGardenView: View {
         plant.classroomCode = code
         try? context.save()
         sync(plant, force: true, sharedAt: .now)
+        // Tell the class on the timeline.
+        if let previous, previous !== plant {
+            classService.postEvent(.swapped, plantName: plant.displayName, note: previous.displayName)
+        } else if previous == nil {
+            classService.postEvent(.added, plantName: plant.displayName)
+        }
     }
 
     private func moveHome(_ plant: GardenPlant) {
