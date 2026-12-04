@@ -148,14 +148,6 @@ struct GardenPlantDetailView: View {
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
             }
-            // Stays up as long as a bug is on the plant, even while a notice (like
-            // "A lovely drink!" after watering) is showing.
-            if !plant.bugs(at: now).isEmpty {
-                Label("Drag a bug off the plant to move it away.", systemImage: "hand.draw")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
             if let cause = plant.causeOfDeath {
                 VStack(spacing: 4) {
                     Label("\(plant.displayName) has died", systemImage: "leaf.fill")
@@ -167,12 +159,12 @@ struct GardenPlantDetailView: View {
                         .multilineTextAlignment(.center)
                 }
             } else if thirsty {
-                Label("Thirsty! Drag the watering can onto your plant.", systemImage: "drop")
+                Label("Thirsty!", systemImage: "drop")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
             } else if !inClassroom {
-                Label("Happy. Thirsty again in \(timeLeft(now: now)). Don't water it yet!", systemImage: "drop.fill")
+                Label("Happy. Thirsty again in \(timeLeft(now: now)).", systemImage: "drop.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.blue)
             }
@@ -485,7 +477,7 @@ struct GardenPlantDetailView: View {
                 if quiet {
                     Text(inClassroom
                          ? "No bugs right now. Bees and butterflies visit flowers, and ladybugs keep caterpillars away."
-                         : "No bugs right now. Bees and butterflies visit flowers, and ladybugs keep caterpillars away. Invite them with the ladybug button in your garden.")
+                         : "No bugs right now. Bees and butterflies visit flowers, and ladybugs keep caterpillars away.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

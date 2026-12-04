@@ -106,8 +106,6 @@ struct JournalEntryDetailView: View {
                 question(JournalPrompts.observations[2], answer: $entry.plantAppearanceAnswer, hint: "I see these colors and shapes…")
                 question(JournalPrompts.observations[3], answer: $entry.plantLocationAnswer, hint: "I found it…")
                 terrainQuestion
-                Text("A few words are enough!")
-                    .font(.footnote).foregroundStyle(.secondary)
                 Button {
                     withAnimation { entry.observationsCompleted = true }
                     saveAnswers()
