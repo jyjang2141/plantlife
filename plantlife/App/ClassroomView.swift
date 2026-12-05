@@ -171,8 +171,11 @@ struct JoinClassView: View {
 }
 
 struct NewEntrySheet: View {
+    /// When provided, save privately on this journal page instead of posting to class.
+    var journalEntry: JournalEntry? = nil
     @EnvironmentObject private var classService: ClassService
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
 
     @State private var plantName = ""
     @State private var kind: CareEntry.Kind = .water
@@ -185,7 +188,11 @@ struct NewEntrySheet: View {
         NavigationStack {
             Form {
                 Section("Plant") {
-                    TextField("Plant name", text: $plantName)
+                    if let journalEntry {
+                        Text(journalEntry.name)
+                    } else {
+                        TextField("Plant name", text: $plantName)
+                    }
                 }
 
                 Section("What happened?") {
@@ -225,10 +232,13 @@ struct NewEntrySheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Post") { post() }
                         .disabled(plantName.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(journalEntry != nil && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photo == nil)
                 }
             }
             .onAppear {
-                if plantName.isEmpty, let mine = classService.myClassPlant {
+                if let journalEntry {
+                    plantName = journalEntry.name
+                } else if plantName.isEmpty, let mine = classService.myClassPlant {
                     plantName = mine.displayName
                 }
             }
@@ -244,6 +254,20 @@ struct NewEntrySheet: View {
 
     private func post() {
         do {
+            if let journalEntry {
+                let previous = journalEntry.postsData
+                let update = JournalPost(kind: kind.rawValue,
+                                         note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                                         photoData: photo?.jpegData(compressionQuality: 0.75))
+                journalEntry.postsData = try JSONEncoder().encode(journalEntry.posts + [update])
+                do { try modelContext.save() }
+                catch {
+                    journalEntry.postsData = previous
+                    throw error
+                }
+                dismiss()
+                return
+            }
             try classService.addEntry(
                 plantName: plantName.trimmingCharacters(in: .whitespaces),
                 kind: kind,

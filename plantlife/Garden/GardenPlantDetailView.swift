@@ -37,6 +37,61 @@ struct GardenPlantDetailView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var showingStory = false
+    @State private var careTopic: CareTopic = .sunlight
+    @State private var selectedFact: FactTopic?
+
+    private enum FactTopic: String, CaseIterable {
+        case funFact = "Fun fact", whereItGrows = "Where it grows", safety = "Stay safe"
+
+        var symbol: String {
+            switch self {
+            case .funFact: "sparkles"
+            case .whereItGrows: "globe.americas.fill"
+            case .safety: "hand.raised.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .funFact: Theme.sun
+            case .whereItGrows: Theme.leaf
+            case .safety: .orange
+            }
+        }
+
+        func text(from info: PlantInfo) -> String? {
+            let text: String?
+            switch self {
+            case .funFact: text = info.funFact
+            case .whereItGrows: text = info.whereItGrows
+            case .safety: text = info.safetyNote
+            }
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return text
+        }
+    }
+
+    private enum CareTopic: String, CaseIterable {
+        case sunlight = "Sunlight", water = "Water", soil = "Soil", bugs = "Bugs"
+
+        var symbol: String {
+            switch self {
+            case .sunlight: "sun.max.fill"
+            case .water: "drop.fill"
+            case .soil: "mountain.2.fill"
+            case .bugs: "ladybug.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .sunlight: Theme.sun
+            case .water: Theme.water
+            case .soil: Theme.leaf
+            case .bugs: Theme.alert
+            }
+        }
+    }
 
     /// The journal page saved at the same moment this plant was planted.
     private var journalEntry: JournalEntry? {
@@ -63,8 +118,10 @@ struct GardenPlantDetailView: View {
                             header(now: timeline.date, careHeight: viewport.size.height * (inClassroom ? 0.62 : 0.73))
                                 .zIndex(1)   // a dragged bug stays on top of the cards below
                             growthCard
-                            if !plant.isDead { bugsCard(now: timeline.date) }
-                            if let needs = journalEntry?.info?.needs { needsCard(needs) }
+                            careCard(now: timeline.date)
+                            if let info = journalEntry?.info {
+                                factsCard(info: info)
+                            }
                             statsCard
                             actions
                         }
@@ -453,11 +510,10 @@ struct GardenPlantDetailView: View {
 
     // MARK: Bugs
 
-    private func bugsCard(now: Date) -> some View {
+    private func bugsInformation(now: Date) -> some View {
         let quiet = !plant.hasCaterpillar && plant.leavesHealDate == nil
             && !plant.hasLadybug(at: now) && !plant.isPollinated(at: now)
-        return card(title: "Bugs", icon: "ladybug.fill", tint: Theme.alert) {
-            VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
                 if plant.hasCaterpillar {
                     bugRow(.caterpillar, "A caterpillar is chewing holes in the leaves, so they're wilting and falling off. Chewed plants grow more slowly. Drag it off the plant up top to move it away.")
                 } else if let heal = plant.leavesHealDate {
@@ -481,7 +537,6 @@ struct GardenPlantDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-            }
         }
     }
 
@@ -492,14 +547,127 @@ struct GardenPlantDetailView: View {
         }
     }
 
-    private func needsCard(_ needs: PlantNeeds) -> some View {
-        card(title: "What it needs", icon: "heart.fill", tint: Theme.leaf) {
-            VStack(alignment: .leading, spacing: 12) {
-                if let sunlight = needs.sunlight { needRow("sun.max.fill", Theme.sun, "Sunlight", sunlight) }
-                if let water = needs.water { needRow("drop.fill", Theme.water, "Water", water) }
-                if let soil = needs.soil { needRow("mountain.2.fill", Theme.leaf, "Soil", soil) }
+    private func careCard(now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                ForEach(CareTopic.allCases, id: \.self) { topic in
+                    Button {
+                        careTopic = topic
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: topic.symbol)
+                                .font(.system(size: 26, weight: .semibold))
+                                .frame(height: 32)
+                            Text(topic.rawValue)
+                                .font(.system(.caption, design: .rounded).bold())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .foregroundStyle(topic.tint)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .padding(.vertical, 6)
+                        .background(topic == careTopic ? topic.tint.opacity(0.14) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 16))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16)
+                                .strokeBorder(topic == careTopic ? topic.tint : .clear, lineWidth: 2)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(topic.rawValue)
+                    .accessibilityAddTraits(topic == careTopic ? .isSelected : [])
+                    .accessibilityHint("Shows information below")
+                }
             }
+            Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                Text(careTopic.rawValue)
+                    .font(.system(.headline, design: .rounded))
+                    .foregroundStyle(careTopic.tint)
+                if careTopic == .bugs {
+                    if plant.isDead {
+                        Text("This plant is no longer growing. Bugs can visit your other plants.")
+                            .font(.subheadline)
+                    } else {
+                        bugsInformation(now: now)
+                    }
+                } else {
+                    Text(careInformation)
+                        .font(.subheadline)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .padding(18)
+        .background(Theme.card)
+        .clipShape(Theme.cardShape)
+    }
+
+    @ViewBuilder private func factsCard(info: PlantInfo) -> some View {
+        let topics = FactTopic.allCases.filter { $0.text(from: info) != nil }
+        if let topic = selectedFact.flatMap({ topics.contains($0) ? $0 : nil }) ?? topics.first {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    ForEach(topics, id: \.self) { item in
+                        Button {
+                            selectedFact = item
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: 26, weight: .semibold))
+                                    .frame(height: 32)
+                                Text(item.rawValue)
+                                    .font(.system(.caption, design: .rounded).bold())
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                            }
+                            .foregroundStyle(item.tint)
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            .padding(.vertical, 6)
+                            .background(item == topic ? item.tint.opacity(0.14) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 16))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 16)
+                                    .strokeBorder(item == topic ? item.tint : .clear, lineWidth: 2)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.rawValue)
+                        .accessibilityAddTraits(item == topic ? .isSelected : [])
+                        .accessibilityHint("Shows information below")
+                    }
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(topic.rawValue)
+                        .font(.system(.headline, design: .rounded))
+                        .foregroundStyle(topic.tint)
+                    Text(topic.text(from: info) ?? "")
+                        .font(.subheadline)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .padding(18)
+            .background(Theme.card)
+            .clipShape(Theme.cardShape)
+        }
+    }
+
+    private var careInformation: String {
+        let needs = journalEntry?.info?.needs
+        let information: String?
+        switch careTopic {
+        case .sunlight: information = needs?.sunlight
+        case .water: information = needs?.water
+        case .soil: information = needs?.soil
+        case .bugs: information = nil
+        }
+        guard let information, !information.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "We haven't learned about this plant's \(careTopic.rawValue.lowercased()) needs yet."
+        }
+        return information
     }
 
     private var statsCard: some View {
@@ -574,16 +742,6 @@ struct GardenPlantDetailView: View {
         if seconds >= 3600 { return "\(seconds / 3600)h \((seconds % 3600) / 60)m" }
         if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }
         return "\(seconds)s"
-    }
-
-    private func needRow(_ icon: String, _ color: Color, _ label: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).foregroundStyle(color).frame(width: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.subheadline.weight(.semibold))
-                Text(text).font(.subheadline)
-            }
-        }
     }
 
     private func card<Content: View>(title: String, icon: String, tint: Color,

@@ -12,10 +12,6 @@ struct GardenView: View {
     @State private var selectedPlant: GardenPlant?
     /// Controlled by the app so returning from planting opens the right garden.
     @Binding var currentArea: Int?
-    @AppStorage("gardenName") private var gardenName = ""
-    @State private var renamingGarden = false
-    @State private var newGardenName = ""
-    private var displayGardenName: String { gardenName.isEmpty ? "My garden" : gardenName }
     @State private var refresh = Date.now
     static let areas: [GardenPlot] = [.desert, .sunny, .shady]
     private var areas: [GardenPlot] { Self.areas }
@@ -172,14 +168,6 @@ struct GardenView: View {
         .onChange(of: showingBugs) { _, showing in
             if !showing, tutorial.step == .bugTray { tutorial.go(to: .bugButton) }
         }
-        .alert("Name your garden", isPresented: $renamingGarden) {
-            TextField("My garden", text: $newGardenName)
-                .textInputAutocapitalization(.words)
-            Button("Save") { gardenName = newGardenName.trimmingCharacters(in: .whitespacesAndNewlines) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("What should your garden be called?")
-        }
         .fullScreenCover(item: $selectedPlant) { plant in
             GardenPlantDetailView(plant: plant) {
                 selectedPlant = nil
@@ -194,26 +182,9 @@ struct GardenView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             let area = areas[areaIndex]
-            GardenMascot(bed: area)
-                .frame(width: 32, height: 32).padding(10).background(cream, in: Circle())
-            VStack(alignment: .leading, spacing: 3) {
-                Button {
-                    newGardenName = gardenName
-                    renamingGarden = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(displayGardenName).lineLimit(1)
-                        Image(systemName: "pencil")
-                    }
-                    .font(.system(.caption, design: .rounded))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(displayGardenName + ". Change garden name")
-                Text(area == .desert ? "Desert" : area == .sunny ? "Sunny Garden" : area.title)
-                    .font(.system(.headline, design: .rounded).bold())
-                    .lineLimit(1).minimumScaleFactor(0.75)
-            }
-            .padding(12).background(cream, in: Capsule())
+            HangingGardenSign(title: area == .desert ? "Dry Dessert" : area == .sunny ? "Sunny Garden" : "Shady Corner")
+                .frame(maxWidth: 300)
+                .layoutPriority(1)
             Spacer(minLength: 4)
             Button {
                 withAnimation(.spring(duration: 0.35)) { showingBugs.toggle() }
@@ -545,6 +516,60 @@ struct GardenView: View {
         let origin = CGPoint(x: spot.frame.midX - sprite / 2, y: spot.frame.maxY - sprite)
         return (CGPoint(x: origin.x + perch.x, y: origin.y + perch.y),
                 PlantWithBugs.bugSize(visitor.kind, on: plant, size: sprite))
+    }
+}
+
+/// A simple illustrated wooden plaque, with the same rounded lettering as the garden.
+private struct HangingGardenSign: View {
+    let title: String
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Canvas { context, size in
+                let wood = Color(red: 0.79, green: 0.69, blue: 0.46)
+                let edge = Color(red: 0.39, green: 0.33, blue: 0.21)
+                var cord = Path()
+                cord.move(to: CGPoint(x: 16, y: 23))
+                cord.addLine(to: CGPoint(x: size.width / 2, y: 5))
+                cord.addLine(to: CGPoint(x: size.width - 16, y: 23))
+                context.stroke(cord, with: .color(edge.opacity(0.75)), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                let board = Path(roundedRect: CGRect(x: 2, y: 20, width: size.width - 4, height: 52), cornerRadius: 9)
+                context.fill(board, with: .color(wood))
+                context.stroke(board, with: .color(edge), lineWidth: 2)
+                // Quiet plank seams and short grain marks keep the lettering easy to read.
+                for y in [CGFloat(37), CGFloat(55)] {
+                    var seam = Path()
+                    seam.move(to: CGPoint(x: 5, y: y))
+                    seam.addQuadCurve(to: CGPoint(x: size.width - 5, y: y + 1), control: CGPoint(x: size.width * 0.55, y: y - 2))
+                    context.stroke(seam, with: .color(edge.opacity(0.16)), lineWidth: 1)
+                }
+                for y in [CGFloat(28), CGFloat(65)] {
+                    var grain = Path()
+                    grain.move(to: CGPoint(x: 13, y: y))
+                    grain.addQuadCurve(to: CGPoint(x: 40, y: y), control: CGPoint(x: 25, y: y - 3))
+                    context.stroke(grain, with: .color(edge.opacity(0.22)), lineWidth: 1)
+                }
+                context.fill(Path(ellipseIn: CGRect(x: size.width / 2 - 4, y: 1, width: 8, height: 8)), with: .color(edge))
+                for x in [CGFloat(14), size.width - 14] {
+                    context.fill(Path(ellipseIn: CGRect(x: x - 2, y: 26, width: 4, height: 4)), with: .color(edge.opacity(0.65)))
+                }
+            }
+            .accessibilityHidden(true)
+            Text(title)
+                .font(.system(.title2, design: .rounded).bold())
+                .foregroundStyle(Color(red: 0.22, green: 0.29, blue: 0.17))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .padding(.bottom, 4)
+        }
+        .frame(height: 76)
+        // Align the wooden plaque, rather than the cord, with the round buttons.
+        .alignmentGuide(VerticalAlignment.center) { dimensions in dimensions[VerticalAlignment.center] + 8 }
+        .shadow(color: .black.opacity(0.12), radius: 2, y: 3)
     }
 }
 

@@ -16,6 +16,8 @@ final class JournalEntry {
     var name: String
     var dateFound: Date
     var notes: String
+    /// Private updates for this plant; kept separate from the shared classroom feed.
+    @Attribute(.externalStorage) var postsData: Data?
     var isFavorite: Bool
     var observationPromptIndex: Int = -1
     var observationAnswer: String = ""
@@ -48,6 +50,10 @@ final class JournalEntry {
 
     var info: PlantInfo? { try? JSONDecoder().decode(PlantInfo.self, from: infoData) }
     var image: UIImage? { photoData.flatMap(UIImage.init(data:)) }
+    var posts: [JournalPost] {
+        guard let postsData else { return [] }
+        return (try? JSONDecoder().decode([JournalPost].self, from: postsData)) ?? []
+    }
 
     var terrainGuess: GardenPlot? { GardenPlot(rawValue: terrainAnswer) }
 
@@ -56,4 +62,12 @@ final class JournalEntry {
         guard let info else { return nil }
         return GardenPlot.from(species: PlantSpecies.match(info), info: info)
     }
+}
+
+struct JournalPost: Codable, Identifiable {
+    var id = UUID()
+    var date = Date.now
+    let kind: String
+    let note: String
+    let photoData: Data?
 }

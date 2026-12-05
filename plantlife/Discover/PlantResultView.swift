@@ -2,12 +2,12 @@
 //  PlantResultView.swift
 //  plantlife
 //
-//  The fact cards (fun fact, needs, dangers) for an identified plant.
+//  The journal's identification summary for an identified plant.
 //
 
 import SwiftUI
 
-/// Shows what the AI found: the plant's name up top, then facts in small cards.
+/// Shows the plant's identity and summary. Facts live in the garden's plant view.
 struct PlantResultView: View {
     let info: PlantInfo
 
@@ -31,54 +31,6 @@ struct PlantResultView: View {
                     .padding(.horizontal, 4)
             }
 
-            if let fact = info.funFact, !fact.isEmpty {
-                InfoCard(title: "Fun fact", icon: "sparkles", tint: Theme.sun) {
-                    Text(fact)
-                }
-            }
-
-            if let place = info.whereItGrows, !place.isEmpty {
-                InfoCard(title: "Where it grows", icon: "globe.americas.fill", tint: Theme.leaf) {
-                    Text(place)
-                }
-            }
-
-            if let needs = info.needs {
-                InfoCard(title: "What it needs", icon: "heart.fill", tint: Theme.leaf) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let sunlight = needs.sunlight {
-                            NeedRow(icon: "sun.max.fill", color: Theme.sun, label: "Sunlight", text: sunlight)
-                        }
-                        if let water = needs.water {
-                            NeedRow(icon: "drop.fill", color: Theme.water, label: "Water", text: water)
-                        }
-                        if let soil = needs.soil {
-                            NeedRow(icon: "mountain.2.fill", color: Theme.leaf, label: "Soil", text: soil)
-                        }
-                    }
-                }
-            }
-
-            if let dangers = info.dangers, !dangers.isEmpty {
-                InfoCard(title: "What can hurt it", icon: "cloud.bolt.rain.fill", tint: Theme.alert) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(dangers, id: \.self) { danger in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Image(systemName: "circle.fill")
-                                    .font(.system(size: 6))
-                                    .foregroundStyle(Theme.alert)
-                                Text(danger)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if let note = info.safetyNote, !note.isEmpty {
-                InfoCard(title: "Stay safe", icon: "hand.raised.fill", tint: .orange) {
-                    Text(note)
-                }
-            }
         }
     }
 
@@ -138,26 +90,5 @@ private struct InfoCard<Content: View>: View {
         .padding(18)
         .background(Theme.card)
         .clipShape(Theme.cardShape)
-    }
-}
-
-private struct NeedRow: View {
-    let icon: String
-    let color: Color
-    let label: String
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(color)
-                .frame(width: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                Text(text)
-                    .font(.system(.subheadline, design: .rounded))
-            }
-        }
     }
 }

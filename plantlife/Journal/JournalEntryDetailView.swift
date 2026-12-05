@@ -12,6 +12,7 @@ struct JournalEntryDetailView: View {
     /// A second try at the bed question, for kids whose first guess was wrong.
     @State private var retryGuess: GardenPlot?
     @State private var showPlanting = false
+    @State private var showingNewPost = false
     /// Which tour question box has the cursor.
     @FocusState private var focusedQuestion: TutorialAnchor?
     /// Where the plant's page is scrolled, and how far down it can go, for the tour's slow scroll.
@@ -63,6 +64,9 @@ struct JournalEntryDetailView: View {
         .navigationTitle(entry.observationsCompleted ? entry.name : "New plant")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { saveAnswers() }
+        .sheet(isPresented: $showingNewPost) {
+            NewEntrySheet(journalEntry: entry)
+        }
         .fullScreenCover(isPresented: $showPlanting, onDismiss: {
             // Planted it? Head back to the garden to see it growing in its bed.
             // (Closing the planting screen early keeps you on this page.)
@@ -141,7 +145,6 @@ struct JournalEntryDetailView: View {
                 // Until it's planted, the bed question and the "Plant it" button come first.
                 if !entry.plantedInGarden { terrainFeedback }
                 if let info = entry.info { PlantResultView(info: info) }
-                if entry.plantedInGarden { terrainFeedback }
                 observationsCard
                 if !entry.observationAnswer.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
@@ -152,8 +155,7 @@ struct JournalEntryDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.card).clipShape(Theme.cardShape)
                 }
-                question("My notes", answer: $entry.notes, hint: "Anything else you want to remember?",
-                         anchor: .notesField)
+                journalPosts
             }
             .padding(20)
         }
@@ -166,6 +168,63 @@ struct JournalEntryDetailView: View {
             overviewScrollRange = range
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var journalPosts: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("My plant posts", systemImage: "text.bubble.fill")
+                    .font(.system(.headline, design: .rounded))
+                    .foregroundStyle(Theme.leaf)
+                Spacer()
+                Button { showingNewPost = true } label: {
+                    Label("New post", systemImage: "plus")
+                        .font(.subheadline.bold())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.leaf)
+            }
+            if entry.posts.isEmpty && entry.notes.isEmpty {
+                Text("What did you notice today? Add a message or a photo!")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(entry.posts.sorted { $0.date > $1.date }) { post in
+                Divider()
+                VStack(alignment: .leading, spacing: 10) {
+                    let kind = CareEntry.Kind(rawValue: post.kind) ?? .reflection
+                    HStack(alignment: .top) {
+                        Label(kind.title, systemImage: kind.symbol)
+                            .font(.system(.subheadline, design: .rounded).bold())
+                            .foregroundStyle(Theme.leaf)
+                        Spacer()
+                        Text(post.date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !post.note.isEmpty { Text(post.note).font(.system(.body, design: .rounded)) }
+                    if let data = post.photoData, let image = UIImage(data: data) {
+                        Image(uiImage: image)
+                            .resizable().scaledToFit()
+                            .frame(maxHeight: 240)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+            }
+            if !entry.notes.isEmpty {
+                Divider()
+                Text("My earlier notes")
+                    .font(.system(.subheadline, design: .rounded).bold())
+                    .foregroundStyle(Theme.leaf)
+                Text(entry.notes).font(.system(.body, design: .rounded))
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card)
+        .clipShape(Theme.cardShape)
+        .id(TutorialAnchor.notesField)
+        .tutorialAnchor(.notesField)
     }
 
     /// The kid's answers from before the reveal, shown read-only.
@@ -364,7 +423,7 @@ struct JournalEntryDetailView: View {
     }
 
     /// The tour's Journal stop: start at the top and glide down the plant's page in even steps,
-    /// so the kid sees everything on it, then spotlight the notes box at the bottom.
+    /// so the kid sees everything on it, then spotlight the posts at the bottom.
     /// Steps go by distance, not by card, so the page only ever moves down.
     private func showWholePage() async {
         tutorial.isShowingPage = true

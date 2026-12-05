@@ -5,6 +5,8 @@ import SwiftData
 enum GardenLayout {
     static let referenceSize = CGSize(width: 1024, height: 768)
     static let edgeMargin: CGFloat = 14
+    /// Space occupied by the hanging sign and the garden's top controls.
+    static let topControlsHeight: CGFloat = 104
 
     static func spriteSize(in size: CGSize) -> CGFloat {
         min(size.width * 0.27, size.height * 0.275)
@@ -20,7 +22,10 @@ enum GardenLayout {
             return path
         }
         let margin = min(edgeMargin, min(size.width, size.height) / 4)
-        path.addRect(CGRect(x: 0, y: 0, width: size.width, height: margin))
+        // A spot is the plant's ground anchor: leave room for the whole plant
+        // above it as well as the controls themselves.
+        let topLimit = topControlsHeight + spriteSize(in: size) * 0.90
+        path.addRect(CGRect(x: 0, y: 0, width: size.width, height: topLimit))
         path.addRect(CGRect(x: 0, y: size.height - margin, width: size.width, height: margin))
         path.addRect(CGRect(x: 0, y: 0, width: margin, height: size.height))
         path.addRect(CGRect(x: size.width - margin, y: 0, width: margin, height: size.height))
@@ -57,6 +62,41 @@ enum GardenLayout {
         min(size.width / 750, size.height / 560) * 1.32
     }
 
+    /// Rounded, scalloped foliage with a flat base, shared by the drawing and planting mask.
+    static func shrubMound(x: CGFloat, width: CGFloat, height: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: x - width * 0.5, y: 0))
+        let scallops: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (-0.50, -0.36, -0.36, -0.32), (-0.42, -0.70, -0.24, -0.61),
+            (-0.24, -0.94, -0.10, -0.81), (-0.04, -1.20, 0.10, -0.91),
+            (0.27, -1.03, 0.29, -0.72), (0.45, -0.75, 0.43, -0.45),
+            (0.61, -0.37, 0.50, 0)
+        ]
+        for (cx, cy, endX, endY) in scallops {
+            path.addQuadCurve(to: CGPoint(x: x + endX * width, y: endY * height),
+                              control: CGPoint(x: x + cx * width, y: cy * height))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    static func shrubBlades() -> [CGPath] {
+        let tips: [CGPoint] = [CGPoint(x: -104, y: -76), CGPoint(x: -93, y: -112),
+            CGPoint(x: -70, y: -132), CGPoint(x: -45, y: -115), CGPoint(x: -20, y: -138),
+            CGPoint(x: 49, y: -119), CGPoint(x: 83, y: -128), CGPoint(x: 105, y: -102),
+            CGPoint(x: 112, y: -65)]
+        return tips.map { tip in
+            let base = tip.x * 0.62
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: base - 9, y: -12))
+            path.addQuadCurve(to: tip, control: CGPoint(x: tip.x - 14, y: tip.y * 0.64))
+            path.addQuadCurve(to: CGPoint(x: base + 11, y: -10),
+                              control: CGPoint(x: tip.x + 10, y: tip.y * 0.55))
+            path.closeSubpath()
+            return path
+        }
+    }
+
     static func canopyClusters(in size: CGSize) -> [(CGFloat, CGFloat, Double)] {
         [(-12, 38, 125), (size.width + 12, 27, -125),
          (-18, size.height * 0.96, 48), (size.width + 20, size.height * 0.99, -48)]
@@ -81,14 +121,10 @@ enum GardenLayout {
                 let group = CGMutablePath()
                 let transform = CGAffineTransform(translationX: shrub.origin.x, y: shrub.origin.y)
                     .scaledBy(x: shrub.scale, y: shrub.scale)
-                for index in 0..<5 {
-                    group.addEllipse(in: CGRect(x: CGFloat(index - 2) * 25 - 31,
-                        y: -38 - CGFloat(2 - abs(index - 2)) * 17, width: 62, height: 62), transform: transform)
-                }
-                for index in 0..<7 {
-                    group.addEllipse(in: CGRect(x: CGFloat(index - 3) * 20 - 27,
-                        y: -CGFloat(3 - abs(index - 3)) * 14 - 30, width: 54, height: 54), transform: transform)
-                }
+                for blade in shrubBlades() { group.addPath(blade, transform: transform) }
+                group.addPath(shrubMound(x: -12, width: 180, height: 111), transform: transform)
+                group.addPath(shrubMound(x: -49, width: 100, height: 57), transform: transform)
+                group.addPath(shrubMound(x: 59, width: 106, height: 65), transform: transform)
                 path.addRoundedRect(in: group.boundingBoxOfPath.insetBy(dx: -padding, dy: -padding),
                                     cornerWidth: 24, cornerHeight: 24)
             }

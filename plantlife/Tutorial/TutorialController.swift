@@ -182,7 +182,7 @@ enum TutorialStep: Int, CaseIterable {
         case .journalList:
             "Every plant you find is saved here. Tap your plant to open its page."
         case .journalNotes:
-            "Write new notes about your plant here any time, like how tall it got or what you noticed."
+            "Add a post about your plant here any time! Write what you noticed, or add a photo to remember how it grows."
         case .bugButton:
             "Bugs visit your garden! Tap the ladybug to see them."
         case .bugTray:

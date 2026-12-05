@@ -145,18 +145,35 @@ struct GardenScenery: View {
         var local = context
         local.translateBy(x: origin.x, y: origin.y)
         local.scaleBy(x: scale, y: scale)
-        // Back foliage adds volume; the front lobes conceal their joins.
-        for index in 0..<5 {
-            oval(&local, CGRect(x: CGFloat(index - 2) * 25 - 31, y: -38 - CGFloat(2 - abs(index - 2)) * 17,
-                               width: 62, height: 62),
-                 Color(red: 0.35, green: 0.56, blue: 0.29))
+        let olive = Color(red: 0.39, green: 0.48, blue: 0.12)
+        let lime = Color(red: 0.64, green: 0.74, blue: 0.19)
+        oval(&local, CGRect(x: -111, y: -9, width: 225, height: 23), .black.opacity(0.07))
+        for (index, blade) in GardenLayout.shrubBlades().enumerated() {
+            fill(&local, Path(blade), index.isMultiple(of: 2) ? lime : olive)
         }
-        for index in 0..<7 {
-            let x = CGFloat(index - 3) * 20
-            let y = -CGFloat(3 - abs(index - 3)) * 14
-            oval(&local, CGRect(x: x - 27, y: y - 30, width: 54, height: 54),
-                 Color(red: 0.39 + Double(index % 3) * 0.025, green: 0.62 + Double(index % 2) * 0.025, blue: 0.31))
+        fill(&local, Path(GardenLayout.shrubMound(x: -12, width: 180, height: 111)), olive)
+        fill(&local, Path(GardenLayout.shrubMound(x: -49, width: 100, height: 57)),
+             Color(red: 0.61, green: 0.71, blue: 0.12))
+        fill(&local, Path(GardenLayout.shrubMound(x: 59, width: 106, height: 65)), lime)
+
+        // Sparse little leaf curls, like the simple hand-drawn marks in the reference.
+        let marks: [CGPoint] = [CGPoint(x: -61, y: -70), CGPoint(x: -19, y: -92),
+            CGPoint(x: 13, y: -65), CGPoint(x: -82, y: -36), CGPoint(x: 38, y: -23),
+            CGPoint(x: 68, y: -46), CGPoint(x: 89, y: -18)]
+        for point in marks {
+            var mark = Path()
+            mark.move(to: point)
+            mark.addQuadCurve(to: CGPoint(x: point.x + 5, y: point.y - 6),
+                              control: CGPoint(x: point.x - 1, y: point.y - 10))
+            mark.addQuadCurve(to: CGPoint(x: point.x + 11, y: point.y - 2),
+                              control: CGPoint(x: point.x + 10, y: point.y - 12))
+            local.stroke(mark, with: .color(Color(red: 0.29, green: 0.38, blue: 0.08).opacity(0.7)),
+                         style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
         }
+        line(&local, [CGPoint(x: -63, y: -20), CGPoint(x: -61, y: -25), CGPoint(x: -57, y: -26)],
+             Color(red: 0.83, green: 0.87, blue: 0.39), width: 2.5)
+        line(&local, [CGPoint(x: -36, y: -16), CGPoint(x: -32, y: -20), CGPoint(x: -27, y: -17)],
+             Color(red: 0.83, green: 0.87, blue: 0.39), width: 2.5)
     }
 
     private func pond(_ context: inout GraphicsContext, rect: CGRect, time: Double, gust: Double) {

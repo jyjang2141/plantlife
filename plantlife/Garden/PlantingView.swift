@@ -73,13 +73,18 @@ private struct FreePlantPicker: View {
             }
             .padding(14)
             GeometryReader { geometry in
+                let crop = GardenLayout.topControlsHeight
+                let landscape = CGSize(width: geometry.size.width, height: geometry.size.height + crop)
                 ZStack {
                     GardenGround(bed: bed, plants: plants, placement: true)
+                        .frame(width: landscape.width, height: landscape.height)
+                        .offset(y: -crop)
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                     Color.clear.contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { value in
-                                let point = CGPoint(x: value.location.x / geometry.size.width,
-                                                    y: value.location.y / geometry.size.height)
+                                let point = CGPoint(x: value.location.x / landscape.width,
+                                                    y: (value.location.y + crop) / landscape.height)
                                 candidate = point
                                 feedback = allowed(point) ? "This spot has room to grow!" : "Choose green ground, away from plants and scenery."
                             }
@@ -93,11 +98,14 @@ private struct FreePlantPicker: View {
                             .background((valid ? Color.green : Color.red).opacity(0.15), in: Circle())
                             .overlay(Image(systemName: valid ? "checkmark" : "xmark").font(.title2.bold()).foregroundStyle(valid ? .green : .red))
                             .frame(width: 52, height: 52)
-                            .position(x: point.x * geometry.size.width, y: point.y * geometry.size.height)
+                            .position(x: point.x * landscape.width, y: point.y * landscape.height - crop)
                             .allowsHitTesting(false)
                     }
                 }
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
+                .clipped()
+                .onGeometryChange(for: CGSize.self) {
+                    CGSize(width: $0.size.width, height: $0.size.height + GardenLayout.topControlsHeight)
+                } action: { viewportSize = $0 }
             }
             .tutorialAnchor(.plantingGround)
             VStack(spacing: 8) {
