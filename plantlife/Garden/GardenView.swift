@@ -554,6 +554,7 @@ private struct HangingGardenSign: View {
                     context.fill(Path(ellipseIn: CGRect(x: x - 2, y: 26, width: 4, height: 4)), with: .color(edge.opacity(0.65)))
                 }
             }
+            .shadow(color: .black.opacity(0.12), radius: 2, y: 3)
             .accessibilityHidden(true)
             Text(title)
                 .font(.system(.title2, design: .rounded).bold())
@@ -569,7 +570,6 @@ private struct HangingGardenSign: View {
         .frame(height: 76)
         // Align the wooden plaque, rather than the cord, with the round buttons.
         .alignmentGuide(VerticalAlignment.center) { dimensions in dimensions[VerticalAlignment.center] + 8 }
-        .shadow(color: .black.opacity(0.12), radius: 2, y: 3)
     }
 }
 
