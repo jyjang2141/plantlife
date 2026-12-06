@@ -35,10 +35,20 @@ struct GardenView: View {
     @State private var showingBookMenu = false
     private var tutorial: TutorialController { .shared }
 
+    // Hanging sign sway
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bumped each time the garden changes, to swing the sign.
+    @State private var signSwings = 0
+    /// -1 when moving to the next garden (the sign lags, its bottom swinging right), 1 for the previous one.
+    @State private var signSwingDirection: Double = 1
+    /// The last garden the sign named, so we know which way we moved (the scroll position can pass through nil).
+    @State private var signArea: Int
+
     init(selectedTab: Binding<Int>, currentArea: Binding<Int?>) {
         self._selectedTab = selectedTab
         self._currentArea = currentArea
         self.initialArea = min(2, max(0, currentArea.wrappedValue ?? 1))
+        self._signArea = State(initialValue: initialArea)
     }
 
     private var areaIndex: Int { min(2, max(0, currentArea ?? 1)) }
@@ -157,6 +167,14 @@ struct GardenView: View {
             withAnimation { message = nil }
         }
         .sensoryFeedback(.success, trigger: celebrations)
+        // Swiping, the page controls and returning from planting all move `currentArea`:
+        // swing the sign the way it would lag behind the moving scenery.
+        .onChange(of: currentArea) { _, area in
+            guard let area, area != signArea else { return }
+            signSwingDirection = area > signArea ? -1 : 1
+            signArea = area
+            if !reduceMotion { signSwings += 1 }
+        }
         .onChange(of: selectedTab) { showingBookMenu = false }
         // The tour moves from the bugs to the classroom: put the tray away.
         .onChange(of: tutorial.step) { _, step in
@@ -182,7 +200,8 @@ struct GardenView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             let area = areas[areaIndex]
-            HangingGardenSign(title: area == .desert ? "Dry Dessert" : area == .sunny ? "Sunny Garden" : "Shady Corner")
+            HangingGardenSign(title: area == .desert ? "Dry Dessert" : area == .sunny ? "Sunny Garden" : "Shady Corner",
+                              swings: signSwings, swingDirection: signSwingDirection)
                 .frame(maxWidth: 300)
                 .layoutPriority(1)
             Spacer(minLength: 4)
@@ -520,8 +539,11 @@ struct GardenView: View {
 }
 
 /// A simple illustrated wooden plaque, with the same rounded lettering as the garden.
+/// It sways from its nail when `swings` changes: first toward `swingDirection` (1 = bottom swings left), then settling.
 private struct HangingGardenSign: View {
     let title: String
+    var swings = 0
+    var swingDirection: Double = 1
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -568,6 +590,18 @@ private struct HangingGardenSign: View {
                 .padding(.bottom, 4)
         }
         .frame(height: 76)
+        // Pivot on the nail at the top of the cord (y = 5 of 76).
+        .keyframeAnimator(initialValue: 0.0, trigger: swings) { content, angle in
+            content.rotationEffect(.degrees(angle), anchor: UnitPoint(x: 0.5, y: 5 / 76))
+        } keyframes: { _ in
+            KeyframeTrack {
+                CubicKeyframe(6 * swingDirection, duration: 0.18)
+                CubicKeyframe(-3.5 * swingDirection, duration: 0.26)
+                CubicKeyframe(1.8 * swingDirection, duration: 0.22)
+                CubicKeyframe(-0.7 * swingDirection, duration: 0.18)
+                CubicKeyframe(0, duration: 0.16)
+            }
+        }
         // Align the wooden plaque, rather than the cord, with the round buttons.
         .alignmentGuide(VerticalAlignment.center) { dimensions in dimensions[VerticalAlignment.center] + 8 }
     }
