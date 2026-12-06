@@ -188,7 +188,7 @@ private struct PlantingActivity: View {
     @State private var water = 0.0      // 0 = dry, 1 = watered
 
     // Dragging a tool
-    @State private var fingerPoint: CGPoint?    // nil = tool resting in its tray
+    @State private var fingerPoint: CGPoint?    // nil = tool resting on the soil
     @State private var lastPoint: CGPoint?
     @State private var waitForLift = false      // a step just finished; ignore the finger until it lifts
     @State private var soilFrame: CGRect = .zero
@@ -212,7 +212,7 @@ private struct PlantingActivity: View {
 
     private var isPouring: Bool {
         guard step == .water, let point = fingerPoint else { return false }
-        return soilFrame.contains(point)
+        return workArea.contains(point)
     }
 
     var body: some View {
@@ -223,7 +223,7 @@ private struct PlantingActivity: View {
             soil
                 .tutorialAnchor(.plantingSoil)
             if let hint { HintCard(text: hint) }
-            tray
+            if step == .done { doneButton }
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -321,6 +321,14 @@ private struct PlantingActivity: View {
                         .transition(.scale(scale: 0.1, anchor: .bottom).combined(with: .opacity))
                 }
             }
+            // Each step's tool and bar rest right on the ground instead of in a card below.
+            .overlay(alignment: .bottom) {
+                if step != .done {
+                    soilToolRow
+                        .padding(16)
+                        .tutorialAnchor(.plantingTray)
+                }
+            }
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("planting"))
             } action: { frame in
@@ -334,51 +342,60 @@ private struct PlantingActivity: View {
 
     // MARK: The tool tray
 
-    private var tray: some View {
-        Group {
-            if step == .done {
-                Button(action: onClose) {
-                    Label("All done!", systemImage: "checkmark.circle.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.leaf)
-                .tutorialAnchor(.allDoneButton)
-            } else {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle().fill(toolTint.opacity(0.15))
-                        if fingerPoint == nil {
-                            toolArt.frame(width: 44, height: 44)
-                        } else {
-                            Circle().strokeBorder(toolTint.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                        }
-                    }
-                    .frame(width: 64, height: 64)
-                    .contentShape(Circle())
-                    .gesture(toolDrag)
+    /// How much of the bottom of the soil the resting tool and bar take up. The tool only works above it,
+    /// so a step doesn't start the moment you pick the tool up.
+    private let toolRowHeight: CGFloat = 96
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(trayText)
-                            .font(.headline)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let progress = stepProgress {
-                            ProgressView(value: progress)
-                                .tint(toolTint)
-                        }
-                    }
-                    Spacer(minLength: 0)
+    /// The part of the soil where the tool actually digs, covers, or waters.
+    private var workArea: CGRect {
+        var area = soilFrame
+        area.size.height = max(0, area.height - toolRowHeight)
+        return area
+    }
+
+    /// The step's tool and its bar, sitting on the dirt at the bottom of the patch. The seed step has no bar.
+    private var soilToolRow: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(.white.opacity(0.22))
+                if fingerPoint == nil {
+                    toolArt.frame(width: 44, height: 44)
+                } else {
+                    Circle().strokeBorder(.white.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
                 }
-                .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 22))
-                .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
-                // VoiceOver users finish each step with an action on the soil instead.
-                .accessibilityHidden(true)
-                .tutorialAnchor(.plantingTray)
+            }
+            .frame(width: 64, height: 64)
+            .contentShape(Circle())
+            .gesture(toolDrag)
+
+            if let progress = stepProgress {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.black.opacity(0.25))
+                        Capsule().fill(Theme.leaf)
+                            .frame(width: proxy.size.width * progress)
+                    }
+                }
+                .frame(height: 12)
+            } else {
+                Spacer(minLength: 0)
             }
         }
+        .frame(height: 64)
+        .accessibilityHidden(true)
+    }
+
+    /// Once the seed is planted, the All done button sits below the soil.
+    private var doneButton: some View {
+        Button(action: onClose) {
+            Label("All done!", systemImage: "checkmark.circle.fill")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Theme.leaf)
+        .tutorialAnchor(.allDoneButton)
     }
 
     @ViewBuilder private var toolArt: some View {
@@ -387,24 +404,6 @@ private struct PlantingActivity: View {
         case .seed:        SeedArt()
         case .water:       WateringCan()
         case .done:        EmptyView()
-        }
-    }
-
-    private var toolTint: Color {
-        switch step {
-        case .water: .blue
-        case .seed:  .orange
-        default:     .brown
-        }
-    }
-
-    private var trayText: String {
-        switch step {
-        case .dig:   "Drag the trowel back and forth to dig the soil."
-        case .seed:  "Drag the seed into the hole."
-        case .cover: "Drag the trowel to push the dirt back."
-        case .water: "Hold the can over the soil until the bar fills."
-        case .done:  ""
         }
     }
 
@@ -464,7 +463,7 @@ private struct PlantingActivity: View {
                 let point = value.location
                 defer { lastPoint = point }
                 fingerPoint = point
-                guard let last = lastPoint, soilFrame.contains(point) else { return }
+                guard let last = lastPoint, workArea.contains(point) else { return }
                 let moved = hypot(point.x - last.x, point.y - last.y)
 
                 switch step {
@@ -500,8 +499,9 @@ private struct PlantingActivity: View {
     }
 
     private func dropSeed(at point: CGPoint) {
-        // The hole is in the middle of the soil.
-        let hole = CGRect(x: soilFrame.midX - 80, y: soilFrame.midY - 60, width: 160, height: 120)
+        // The hole is drawn a little below the middle of the soil (see SoilPatch).
+        let holeY = soilFrame.minY + soilFrame.height * 0.55
+        let hole = CGRect(x: soilFrame.midX - 80, y: holeY - 60, width: 160, height: 120)
         if hole.contains(point) {
             withAnimation(.spring(duration: 0.4)) { seedPlaced = true }
             advance(to: .cover)
