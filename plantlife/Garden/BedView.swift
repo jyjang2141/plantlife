@@ -411,10 +411,6 @@ struct BedView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            Text("Drag a bug onto a plant to invite it.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 22))
@@ -499,7 +495,7 @@ struct BedView: View {
     }
 
     private func ladybugMessage(for plant: GardenPlant) -> String {
-        var text = "A ladybug is guarding \(plant.displayName). Ladybugs eat tiny bug eggs, so new caterpillars stay away."
+        var text = "A ladybug is guarding \(plant.displayName)."
         if plant.hasCaterpillar { text += " You still need to move the caterpillar that's already there." }
         return text
     }

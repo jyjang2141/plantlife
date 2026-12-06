@@ -347,6 +347,8 @@ struct GardenPlantDetailView: View {
                                         isWatering = false
                                     }
                             )
+                            // The tour's bug steps aren't about watering: the can stays put, so the plant can't be overwatered.
+                            .allowsHitTesting(!TutorialController.shared.isActive)
                             .accessibilityLabel("Watering can. Drag over your plant")
                             // VoiceOver users can't drag, so they water with an action instead.
                             .accessibilityAction(named: "Water") { waterPlant() }
@@ -420,6 +422,7 @@ struct GardenPlantDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 24))
             }
             .zIndex(1)
+            .tutorialAnchor(.plantCloseup)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(closeupDescription(now: now))
             .accessibilityActions {
@@ -441,7 +444,9 @@ struct GardenPlantDetailView: View {
     /// says goodbye and leaves; tapped (or dragged only a little), it says what it does.
     private func letGo(_ kind: BugKind, _ touch: BugTouch) {
         guard kind != leaving?.kind else { return }
-        guard touch == .draggedOff else {
+        // The tour's ladybug practice: only the ladybug can be moved away.
+        let tourKeepsIt = TutorialController.shared.isShowing(.removeLadybug, .ladybugGone) && kind != .ladybug
+        guard touch == .draggedOff, !tourKeepsIt else {
             say(BugRules.tapLine(kind), by: kind, lasts: 3.5)
             return
         }
@@ -461,6 +466,7 @@ struct GardenPlantDetailView: View {
             leaving = BugDeparture(kind: kind, lasts: 1.6)
             say(BugRules.helperGoodbye, by: kind, lasts: nil)
         }
+        if kind == .ladybug { TutorialController.shared.done(.removeLadybug) }
     }
 
     /// The goodbye is over: the bug disappears. A caterpillar leaves a note about the leaves growing back.

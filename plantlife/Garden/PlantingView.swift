@@ -47,6 +47,10 @@ struct PlantingView: View {
 
     private func close() {
         closing = true
+        // The tour's next note shows right away, in the app's own copy of the tour, while this
+        // screen slides off (rather than after it's gone). Only does anything on the All done step.
+        TutorialController.shared.coverIsUp = false
+        TutorialController.shared.done(.allDone)
         dismiss()
     }
 }
@@ -304,7 +308,7 @@ private struct PlantingActivity: View {
         case .seed:  "Put it right in the middle of the hole."
         case .cover: "Soil keeps the seed warm, damp, and safe from hungry birds."
         case .water: "Water wakes the seed up so it can sprout."
-        case .done:  "It's a seedling now. Water it when it gets thirsty to help it grow."
+        case .done:  "It's a seedling now."
         }
     }
 

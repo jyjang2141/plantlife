@@ -422,23 +422,21 @@ struct JournalEntryDetailView: View {
         .tutorialAnchor(anchor)
     }
 
-    /// The tour's Journal stop: start at the top and glide down the plant's page in even steps,
+    /// The tour's Journal stop: start at the top and glide down the plant's page in two even steps,
     /// so the kid sees everything on it, then spotlight the posts at the bottom.
     /// Steps go by distance, not by card, so the page only ever moves down.
     private func showWholePage() async {
         tutorial.isShowingPage = true
         overviewPosition.scrollTo(edge: .top)
         do {
-            try await Task.sleep(for: .seconds(1.2))
-            for fraction in [1.0 / 3, 2.0 / 3] {
-                let range = overviewScrollRange
-                withAnimation(.easeInOut(duration: 1.4)) {
-                    overviewPosition.scrollTo(y: range.lowerBound + (range.upperBound - range.lowerBound) * fraction)
-                }
-                try await Task.sleep(for: .seconds(1.8))
+            try await Task.sleep(for: .seconds(0.8))
+            let range = overviewScrollRange
+            withAnimation(.easeInOut(duration: 1.0)) {
+                overviewPosition.scrollTo(y: (range.lowerBound + range.upperBound) / 2)
             }
-            withAnimation(.easeInOut(duration: 1.4)) { overviewPosition.scrollTo(edge: .bottom) }
-            try await Task.sleep(for: .seconds(1.8))
+            try await Task.sleep(for: .seconds(1.3))
+            withAnimation(.easeInOut(duration: 1.0)) { overviewPosition.scrollTo(edge: .bottom) }
+            try await Task.sleep(for: .seconds(1.3))
         } catch {
             return   // the tour moved on or the page closed
         }

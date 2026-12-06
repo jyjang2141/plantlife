@@ -66,7 +66,10 @@ struct GardenView: View {
                             GardenGround(bed: area, plants: plants(in: area),
                                          active: selectedTab == 0 && currentArea == index,
                                          now: refresh,
-                                         select: { selectedPlant = $0 },
+                                         select: { plant in
+                                             selectedPlant = plant
+                                             tutorial.done(.tapPlant)
+                                         },
                                          invite: { plant, kind in invite(kind, to: plant) },
                                          sceneryOverflow: geometry.safeAreaInsets.bottom)
                                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -83,6 +86,7 @@ struct GardenView: View {
                 .scrollDisabled(bugPoint != nil || tutorial.isActive)
 
                 visitorLayer(size: geometry.size)
+                tutorialPlantMarker(size: geometry.size)
 
                 // Tapping anywhere else closes the book menu.
                 if showingBookMenu {
@@ -178,13 +182,32 @@ struct GardenView: View {
         .onChange(of: selectedTab) { showingBookMenu = false }
         // The tour moves from the bugs to the classroom: put the tray away.
         .onChange(of: tutorial.step) { _, step in
-            if step == .classBook, showingBugs {
+            switch step {
+            case .bugButton?:
+                // Show the garden the kid's newest plant is in, so the ladybug practice has a plant to use.
+                let living = plants.filter { !$0.isDead }
+                if !living.contains(where: { $0.plot == areas[areaIndex] }),
+                   let newest = living.max(by: { $0.datePlanted < $1.datePlanted }),
+                   let index = areas.firstIndex(of: newest.plot) {
+                    withAnimation { currentArea = index }
+                }
+            case .dragLadybug?:
+                // No plant to practice on: skip ahead to the classroom.
+                if tutorialPlant == nil { tutorial.go(to: .classBook) }
+            case .tapPlant?:
                 withAnimation(.spring(duration: 0.35)) { showingBugs = false }
+            case .classBook?:
+                selectedPlant = nil
+                if showingBugs {
+                    withAnimation(.spring(duration: 0.35)) { showingBugs = false }
+                }
+            default:
+                break
             }
         }
-        // Closed the tray during the bug step? Point at the ladybug again.
+        // Closed the tray during the bug steps? Point at the ladybug button again.
         .onChange(of: showingBugs) { _, showing in
-            if !showing, tutorial.step == .bugTray { tutorial.go(to: .bugButton) }
+            if !showing, tutorial.isShowing(.bugTray, .dragLadybug) { tutorial.go(to: .bugButton) }
         }
         .fullScreenCover(item: $selectedPlant) { plant in
             GardenPlantDetailView(plant: plant) {
@@ -192,6 +215,13 @@ struct GardenView: View {
                 context.delete(plant)
                 try? context.save()
             }
+            // This screen covers the app, so it carries its own copy of the tour for the ladybug steps.
+            // (The app's copy underneath steps aside while it's up: see `TutorialController.coverIsUp`.)
+            .overlay {
+                if tutorial.isShowing(.removeLadybug, .ladybugGone) { TutorialOverlay(inCover: true) }
+            }
+            .onAppear { tutorial.coverIsUp = true }
+            .onDisappear { tutorial.coverIsUp = false }
         }
     }
 
@@ -360,14 +390,17 @@ struct GardenView: View {
                             .minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity)
+                    // The tour's ladybug practice: the other bugs fade out and can't be picked up.
+                    .opacity(ladybugOnly && kind != .ladybug ? 0.3 : 1)
+                    .allowsHitTesting(!(ladybugOnly && kind != .ladybug))
                 }
             }
-            Text(plants(in: areas[areaIndex]).isEmpty
-                 ? "Plant something in this garden first, then drag a bug onto it."
-                 : "Drag a bug onto a plant to invite it.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if plants(in: areas[areaIndex]).isEmpty {
+                Text("Plant something in this garden first, then drag a bug onto it.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(12)
         .background(cream, in: RoundedRectangle(cornerRadius: 22))
@@ -444,6 +477,13 @@ struct GardenView: View {
 
     /// A kid invited a bug onto a plant (by dragging it there, or with VoiceOver).
     private func invite(_ kind: BugKind, to plant: GardenPlant, droppedAt point: CGPoint? = nil) {
+        // The tour's ladybug practice: only the ladybug, only on the plant it points at.
+        if tutorial.step == .dragLadybug {
+            guard kind == .ladybug, plant.persistentModelID == tutorialPlant?.persistentModelID else {
+                say("For now, drag the ladybug onto \(tutorialPlant?.displayName ?? "your plant").")
+                return
+            }
+        }
         let flying = visitors.contains { $0.plantID == plant.persistentModelID }
         let result = withAnimation(.spring(duration: 0.4)) {
             BugRules.invite(kind, to: plant, alreadyFlying: flying)
@@ -457,6 +497,52 @@ struct GardenView: View {
         }
         try? context.save()
         refresh = .now
+        if kind == .ladybug, plant.hasLadybug() { tutorial.done(.dragLadybug) }
+    }
+
+    // MARK: Tour
+
+    /// During the tour's ladybug practice, only the ladybug can be dragged from the tray.
+    private var ladybugOnly: Bool { tutorial.step == .dragLadybug }
+
+    /// The plant the tour's bug steps use: the newest living plant in the garden on screen
+    /// (usually the one planted earlier in the tour).
+    private var tutorialPlant: GardenPlant? {
+        plants(in: areas[areaIndex]).filter { !$0.isDead }.max { $0.datePlanted < $1.datePlanted }
+    }
+
+    /// An invisible box over the tour's plant, so the tour can spotlight it.
+    /// During the ladybug practice it also draws a dotted circle around the plant.
+    @ViewBuilder private func tutorialPlantMarker(size: CGSize) -> some View {
+        if tutorial.isShowing(.dragLadybug, .tapPlant), let id = tutorialPlant?.persistentModelID,
+           let spot = plantSpots(size: size).first(where: { $0.plant.persistentModelID == id }) {
+            let ring = visiblePlantCircle(spot.plant, in: spot.frame, size: size)
+            Circle()
+                .strokeBorder(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 7]))
+                .shadow(color: .black.opacity(0.3), radius: 2)
+                .opacity(tutorial.step == .dragLadybug ? 1 : 0)
+                .frame(width: ring.width, height: ring.height)
+                .tutorialAnchor(.gardenPlant)   // before `position`, which fills the screen
+                .position(x: ring.midX, y: ring.midY)
+                .frame(width: size.width, height: size.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// A square around the part of a plant's drawing that has something in it (garden coordinates).
+    /// A young plant only fills the bottom of its drawing, so this uses how tall it is at its growth stage:
+    /// the spot where bees and butterflies sit is near its top.
+    private func visiblePlantCircle(_ plant: GardenPlant, in box: CGRect, size: CGSize) -> CGRect {
+        let sprite = GardenLayout.spriteSize(in: size)
+        let unit = sprite / 80
+        // In the drawing's 80 x 80 box: the ground is at 74, the top a little above the flower spot.
+        let top = max(4, PlantWithBugs.perchSpot(.bee, species: plant.species, stage: plant.stage).y - 12)
+        let ground: CGFloat = 76
+        let diameter = (max(ground - top, 30) + 14) * unit
+        // GardenGround sits the drawing at the bottom middle of the plant's box.
+        let center = CGPoint(x: box.midX, y: box.maxY - sprite + (top + ground) / 2 * unit)
+        return CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
     }
 
     // MARK: Flying visitors
@@ -487,7 +573,7 @@ struct GardenView: View {
 
     /// Every so often, while the garden is on screen, a bug flies in on its own.
     private func maybeSendVisitor() {
-        guard selectedTab == 0, selectedPlant == nil, visitors.isEmpty, bugPoint == nil,
+        guard selectedTab == 0, selectedPlant == nil, visitors.isEmpty, bugPoint == nil, !tutorial.isActive,
               Double.random(in: 0..<1) < BugRules.visitorChance else { return }
         let date = Date.now
         let bedPlants = plants(in: areas[areaIndex]).filter { !$0.isDead }

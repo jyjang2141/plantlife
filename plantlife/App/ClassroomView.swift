@@ -28,6 +28,14 @@ struct ClassroomView: View {
                 TutorialController.shared.go(to: .alreadyInClass)
             }
         }
+        // The tour's class stop: show the page on its own for a moment, then bring in the note.
+        .task(id: TutorialController.shared.step) {
+            let tutorial = TutorialController.shared
+            guard tutorial.isShowing(.classJoin, .alreadyInClass), tutorial.isShowingPage else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { tutorial.isShowingPage = false }
+        }
     }
 }
 

@@ -96,10 +96,10 @@ struct TutorialOverlay: View {
                 .frame(maxHeight: .infinity, alignment: .top)
             }
         } else if !step.dimsScreen {
-            // The whole screen is on show, so the note keeps to the bottom, out of the way.
+            // The whole screen is on show, so the note sits at the top.
             TutorialNote(step: step)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 8)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 8)
         } else {
             TutorialNote(step: step)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

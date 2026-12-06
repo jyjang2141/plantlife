@@ -196,7 +196,7 @@ extension BugRules {
     static let caterpillarHint = "Munch munch! These leaves are so tasty!"
 
     static func ladybugMessage(for plant: GardenPlant) -> String {
-        var text = "A ladybug is guarding \(plant.displayName). Ladybugs eat tiny bug eggs, so new caterpillars stay away."
+        var text = "A ladybug is guarding \(plant.displayName)."
         if plant.hasCaterpillar { text += " You still need to move the caterpillar that's already there." }
         return text
     }

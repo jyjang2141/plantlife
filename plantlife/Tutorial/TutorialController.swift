@@ -15,6 +15,10 @@ import UIKit
 enum TutorialAnchor: Hashable {
     // Garden
     case cameraButton, bookButton, bugButton, bugTray, journalMenuItem, classroomMenuItem
+    /// The plant the bug steps use (the newest living plant in the garden on screen).
+    case gardenPlant
+    // A garden plant's close-up
+    case plantCloseup
     // Plant Detective
     case photoButtons, samplePlantButton
     // A plant's journal page
@@ -48,14 +52,14 @@ enum TutorialStep: Int, CaseIterable {
     // Journal
     case journalBook, journalMenu, journalList, journalNotes
     // Bugs
-    case bugButton, bugTray
+    case bugButton, bugTray, dragLadybug, tapPlant, removeLadybug, ladybugGone
     // Classroom
     case classBook, classMenu, classJoin, alreadyInClass, finish
 
     var section: TutorialSection {
         switch self {
         case .journalBook, .journalMenu, .journalList, .journalNotes: .journal
-        case .bugButton, .bugTray: .bugs
+        case .bugButton, .bugTray, .dragLadybug, .tapPlant, .removeLadybug, .ladybugGone: .bugs
         case .classBook, .classMenu, .classJoin, .alreadyInClass, .finish: .classroom
         default: .planting
         }
@@ -84,6 +88,9 @@ enum TutorialStep: Int, CaseIterable {
         case .journalNotes:  [.notesField]
         case .bugButton:     [.bugButton]
         case .bugTray:       [.bugTray]
+        case .dragLadybug:   [.bugTray, .gardenPlant]
+        case .tapPlant:      [.gardenPlant]
+        case .removeLadybug, .ladybugGone: [.plantCloseup]
         case .classMenu:     [.classroomMenuItem]
         }
     }
@@ -93,10 +100,10 @@ enum TutorialStep: Int, CaseIterable {
     var nextLabel: String? {
         switch self {
         case .welcome:        "Let's go!"
-        case .photoButtons, .question1, .question2, .terrain, .terrainRight,
+        case .photoButtons, .question1, .question2, .terrain,
              .plantGrowing, .bugTray, .classJoin,
              .bedFull, .alreadyInClass: "Next"
-        case .journalNotes:   "Back to garden"
+        case .journalNotes, .ladybugGone: "Back to garden"
         case .finish:         "Start exploring!"
         default:              nil
         }
@@ -110,7 +117,7 @@ enum TutorialStep: Int, CaseIterable {
     /// When the spotlight leaves no room for the note, whether it goes at the top of the screen
     /// (planting: the tools are in the tray at the bottom) or the bottom (everything else).
     var crowdedNoteAtTop: Bool {
-        [.dig, .seed, .cover, .water].contains(self)
+        [.dig, .seed, .cover, .water, .dragLadybug].contains(self)
     }
 
     /// Steps where the kid types, so the keyboard stays up.
@@ -120,11 +127,11 @@ enum TutorialStep: Int, CaseIterable {
 
     /// Steps that only point something out: the spotlight shows it, but it can't be touched yet.
     var isLookOnly: Bool {
-        [.photoButtons, .bugTray].contains(self)
+        [.photoButtons, .bugTray, .ladybugGone].contains(self)
     }
 
-    /// Whether the screen is dimmed. The classroom step shows the whole join screen as it is
-    /// (still not touchable), with its note at the bottom.
+    /// Whether the screen is dimmed. The join step shows the whole join screen as it is
+    /// (still not touchable), with the note at the top.
     var dimsScreen: Bool {
         self != .classJoin
     }
@@ -148,7 +155,7 @@ enum TutorialStep: Int, CaseIterable {
         case .reveal:
             "Tap here to see what your plant really is."
         case .terrainRight:
-            "You picked the right garden! Read why it grows best there."
+            "You picked the right garden! Go ahead and plant it there!"
         case .terrainWrong:
             "That garden isn't the best fit. Read why, then pick a different one."
         case .plantButton:
@@ -174,7 +181,7 @@ enum TutorialStep: Int, CaseIterable {
         case .allDone:
             "Your seed is planted! Tap All done."
         case .plantGrowing:
-            "Your new plant is growing in your garden! Water it when it gets thirsty to help it grow."
+            "Your new plant is growing in your garden!"
         case .journalBook:
             "Your journal is in here. Tap the book!"
         case .journalMenu:
@@ -186,7 +193,15 @@ enum TutorialStep: Int, CaseIterable {
         case .bugButton:
             "Bugs visit your garden! Tap the ladybug to see them."
         case .bugTray:
-            "These are the bugs that visit your garden. Some help your plants and some munch on them. After the tutorial, try it out! You can drag a bug onto a plant to invite it."
+            "These are the bugs that visit your garden. Some help your plants and some don't. You can drag a bug onto a plant to invite it."
+        case .dragLadybug:
+            "Let's try it! Drag the ladybug onto your plant."
+        case .tapPlant:
+            "The ladybug is guarding your plant now! Tap your plant to see it up close."
+        case .removeLadybug:
+            "To move a bug away, drag it off your plant. Try it with the ladybug!"
+        case .ladybugGone:
+            "Bye, ladybug! You can move any bug away like that, like a hungry caterpillar munching your leaves."
         case .classBook:
             "Your class is in here too. Tap the book!"
         case .classMenu:
@@ -203,7 +218,7 @@ enum TutorialStep: Int, CaseIterable {
     /// The step after this one, when nothing else decides.
     var following: TutorialStep? {
         switch self {
-        case .terrainRight: .plantButton
+        case .terrainRight: .pickSpot
         case .terrainWrong: .plantButton
         case .plantButton, .retryRight, .retryWrong: .pickSpot
         case .plantHere:    .dig
@@ -272,9 +287,10 @@ final class TutorialController {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         nextEnabled = true
-        // These steps start with the page undimmed (see JournalEntryDetailView): the first question
-        // pauses on the plant's photo, and the Journal stop scrolls the plant's page.
-        isShowingPage = newStep == .question1 || newStep == .journalNotes
+        // These steps start with the page undimmed (see JournalEntryDetailView and ClassroomView):
+        // the first question pauses on the plant's photo, the Journal stop scrolls the plant's page,
+        // and the class page shows on its own for a moment before its note appears.
+        isShowingPage = [.question1, .journalNotes, .classJoin, .alreadyInClass].contains(newStep)
         withAnimation(.easeInOut(duration: 0.25)) { step = newStep }
     }
 
