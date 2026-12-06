@@ -348,6 +348,8 @@ struct GardenPlantDetailView: View {
                                     }
                             )
                             .accessibilityLabel("Watering can. Drag over your plant")
+                            // VoiceOver users can't drag, so they water with an action instead.
+                            .accessibilityAction(named: "Water") { waterPlant() }
                             // The closeup uses zIndex 1 (so dragged bugs float over the cards);
                             // the can must sit above it, or it slides behind the soil.
                             .zIndex(2)
@@ -357,13 +359,9 @@ struct GardenPlantDetailView: View {
             }
             .frame(height: height)
             if !plant.isDead {
-                // In the class garden, the bar only shows while watering and the button only when thirsty.
+                // In the class garden, the bar only shows while watering or when thirsty.
                 if !inClassroom || thirsty || isWatering {
                     ProgressView(value: wateringProgress).tint(thirsty ? Theme.water : .orange)
-                }
-                if !inClassroom || thirsty {
-                    Button("Water my plant") { waterPlant() }
-                        .accessibilityHint("An alternative to dragging the watering can")
                 }
             }
         }
