@@ -51,9 +51,10 @@ enum GardenLayout {
 
     static func sunnyShrubs(in size: CGSize) -> [(origin: CGPoint, scale: CGFloat)] {
         let unit = min(size.width / 750, size.height / 560)
+        // Shrubs have a flat base at their origin: sit it just past the bottom edge so no ground shows below.
         return [
-            (CGPoint(x: 6, y: size.height * 0.97), unit * 1.35),
-            (CGPoint(x: size.width - 6, y: size.height * 0.98), unit * 1.40),
+            (CGPoint(x: 6, y: size.height + 2), unit * 1.35),
+            (CGPoint(x: size.width - 6, y: size.height + 2), unit * 1.40),
             (CGPoint(x: size.width * 0.64, y: -18), unit * 0.75)
         ]
     }
