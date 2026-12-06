@@ -177,6 +177,24 @@ extension BugRules {
         }
     }
 
+    // MARK: What bugs say on the close-up
+
+    /// What a bug says when it's tapped, or only dragged a little way.
+    static func tapLine(_ kind: BugKind) -> String {
+        switch kind {
+        case .ladybug:     "I eat tiny bug eggs so caterpillars stay away!"
+        case .bee:         "I carry pollen so flowers can make seeds!"
+        case .butterfly:   "I sip nectar and spread pollen so flowers can make seeds!"
+        case .caterpillar: caterpillarHint
+        }
+    }
+
+    /// A ladybug, bee or butterfly dragged off the plant.
+    static let helperGoodbye = "Alright, bye!"
+    static let caterpillarGoodbye = "Aw man! I loved munching these leaves! I guess I'll move to a new spot now."
+    /// A caterpillar that was tapped, or only dragged a little way.
+    static let caterpillarHint = "Munch munch! These leaves are so tasty!"
+
     static func ladybugMessage(for plant: GardenPlant) -> String {
         var text = "A ladybug is guarding \(plant.displayName). Ladybugs eat tiny bug eggs, so new caterpillars stay away."
         if plant.hasCaterpillar { text += " You still need to move the caterpillar that's already there." }
@@ -371,75 +389,99 @@ struct LiveBug: View {
 // MARK: - A plant with its bugs on it
 
 /// A plant drawing with its bugs sitting on the leaves and flowers.
-/// Give it `onDragOff` and kids can drag the bugs off (the close-up view); without it the bugs are just pictures.
+/// Give it `onLetGo` and kids can tap and drag the bugs (the close-up view); without it the bugs are just pictures.
 struct PlantWithBugs: View {
     let plant: GardenPlant
     var droopy = false
     var size: CGFloat = 100
     var now: Date = .now
-    /// Called when a bug is dragged off the plant and let go.
-    var onDragOff: ((BugKind) -> Void)? = nil
+    /// A bug talking in a speech bubble above it.
+    var speech: BugSpeech? = nil
+    /// A bug that has been moved off the plant but is still drawn while it says goodbye.
+    var leaving: BugKind? = nil
+    /// Called when a bug is tapped, or let go after a drag.
+    var onLetGo: ((BugKind, BugTouch) -> Void)? = nil
     /// Called with true when a drag starts and false when it ends (to stop the sheet scrolling meanwhile).
     var onDragging: ((Bool) -> Void)? = nil
 
     @State private var offsets: [BugKind: CGSize] = [:]
-    @State private var ouch: BugKind?
-    @State private var ouchCount = 0
 
     private var dragOffDistance: CGFloat { size * 0.3 }
+
+    /// The bugs on the plant, plus one still saying goodbye.
+    private var shownBugs: [BugKind] {
+        var bugs = plant.bugs(at: now)
+        if let leaving, !bugs.contains(leaving) { bugs.append(leaving) }
+        return bugs
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             PlantSprite(plant: plant, droopy: droopy, dead: plant.isDead, size: size, holes: plant.leafHoles)
-            ForEach(plant.bugs(at: now)) { kind in
+            ForEach(shownBugs) { kind in
                 let bugSize = Self.bugSize(kind, on: plant, size: size)
                 LiveBug(kind: kind)
                     .frame(width: bugSize, height: bugSize)
-                    .overlay(alignment: .top) {
-                        if ouch == kind {
-                            OuchBubble()
-                                .fixedSize()
-                                .offset(y: -bugSize * 0.75)
-                                .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                    .scaleEffect(offsets[kind] == nil ? 1 : 1.2)
+                    .scaleEffect(offsets[kind] == nil || kind == leaving ? 1 : 1.2)
                     .contentShape(Rectangle().inset(by: -10))
                     .position(Self.perch(kind, on: plant, droopy: droopy, size: size))
                     .offset(offsets[kind] ?? .zero)
+                    .onTapGesture { if kind != leaving { onLetGo?(kind, .tap) } }
                     .highPriorityGesture(dragGesture(kind))
                     .onDisappear { offsets[kind] = nil }
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
             }
+            if let speech, shownBugs.contains(speech.kind) {
+                bubble(speech)
+            }
         }
         .frame(width: size, height: size)
-        .allowsHitTesting(onDragOff != nil)
-        .sensoryFeedback(.warning, trigger: ouchCount)
-        .task(id: ouchCount) {
-            guard ouch != nil else { return }
-            try? await Task.sleep(for: .seconds(1.8))
-            withAnimation { ouch = nil }
+        .allowsHitTesting(onLetGo != nil)
+        .onChange(of: leaving) { old, _ in
+            // The goodbye is over: forget where it was dropped (in case another one turns up).
+            if let old { offsets[old] = nil }
         }
+    }
+
+    /// The speech bubble, sitting just above the bug that's talking, with its tail pointing at it.
+    private func bubble(_ speech: BugSpeech) -> some View {
+        let kind = speech.kind
+        let bugSize = Self.bugSize(kind, on: plant, size: size)
+        let perch = Self.perch(kind, on: plant, droopy: droopy, size: size)
+        let offset = offsets[kind] ?? .zero
+        let bug = CGPoint(x: perch.x + offset.width, y: perch.y + offset.height)
+        let width = min(max(size, 200), 260)
+        // Keep the bubble over the plant where it can, but never so far that the tail misses the bug.
+        let centerX = min(max(bug.x, width / 2 - size * 0.15), size * 1.15 - width / 2)
+        let tailX = min(max(bug.x - (centerX - width / 2), 22), width - 22)
+        return SpeechBubble(text: speech.text, tailX: tailX)
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+            // A zero-height frame anchored at the bottom, so the bubble grows upward from above the bug.
+            .frame(width: width, height: 0, alignment: .bottom)
+            .position(x: centerX, y: bug.y - bugSize * 0.6)
+            .id(speech.id)
+            .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)   // the close-up announces what bugs say
     }
 
     private func dragGesture(_ kind: BugKind) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .global)
             .onChanged { value in
+                guard kind != leaving else { return }
                 if offsets[kind] == nil { onDragging?(true) }
                 offsets[kind] = value.translation
             }
             .onEnded { value in
+                guard kind != leaving else { return }
                 onDragging?(false)
                 let draggedOff = hypot(value.translation.width, value.translation.height) > dragOffDistance
-                if draggedOff && kind != .caterpillar {
-                    // Helper bugs say "Ouch!" and spring back while the kid decides.
-                    withAnimation(.spring(duration: 0.3)) { ouch = kind }
-                    ouchCount += 1
-                }
-                if draggedOff { onDragOff?(kind) }
-                if !draggedOff || kind != .caterpillar {
+                // A bug dragged off stays where it was dropped to say goodbye; otherwise it springs back.
+                if !draggedOff {
                     withAnimation(.spring(duration: 0.45, bounce: 0.4)) { offsets[kind] = nil }
                 }
+                onLetGo?(kind, draggedOff ? .draggedOff : .dragged)
             }
     }
 
@@ -495,16 +537,58 @@ struct PlantWithBugs: View {
     }
 }
 
-/// A little "Ouch!" speech bubble.
-private struct OuchBubble: View {
+/// How a kid touched a bug on the close-up.
+enum BugTouch {
+    case tap
+    /// Dragged, but let go close to where it sits.
+    case dragged
+    /// Dragged right off the plant.
+    case draggedOff
+}
+
+/// Something a bug on the close-up is saying.
+struct BugSpeech: Equatable {
+    let kind: BugKind
+    let text: String
+    /// How long it shows before going away by itself; nil keeps it up (a helper bug waiting for an answer).
+    var lasts: Double? = nil
+    let id = UUID()
+}
+
+/// A comic-style speech bubble with a little tail at the bottom.
+private struct SpeechBubble: View {
+    let text: String
+    /// Where along the bottom edge the tail points down from.
+    let tailX: CGFloat
+
     var body: some View {
-        Text("Ouch!")
-            .font(.caption.weight(.heavy))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color(red: 0.85, green: 0.25, blue: 0.20), in: Capsule())
-            .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+        Text(text)
+            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+            .foregroundStyle(Color(red: 0.15, green: 0.13, blue: 0.10))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(.white, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(alignment: .bottomLeading) {
+                BubbleTail()
+                    .fill(.white)
+                    .frame(width: 18, height: 10)
+                    .offset(x: tailX - 9, y: 9)
+            }
+            .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+            .padding(.bottom, 10)   // room for the tail
+    }
+}
+
+private struct BubbleTail: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 

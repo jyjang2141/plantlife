@@ -26,8 +26,10 @@ struct GardenPlantDetailView: View {
     @State private var confirmRemove = false
     @State private var detent: PresentationDetent = .large
     @State private var draggingBug = false
-    /// A helper bug (ladybug, bee, butterfly) the kid dragged off; asks "are you sure?".
-    @State private var helperToRemove: BugKind?
+    /// A bug on the close-up saying something in a speech bubble.
+    @State private var bugSpeech: BugSpeech?
+    /// A bug already moved off the plant, still drawn while it says goodbye.
+    @State private var leaving: BugDeparture?
     @State private var notice: String?
     /// The notice is a warning (too much water, or the plant died), not good news.
     @State private var noticeIsWarning = false
@@ -146,14 +148,18 @@ struct GardenPlantDetailView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .alert("Ouch! That's a helper bug", isPresented: Binding(
-                get: { helperToRemove != nil },
-                set: { if !$0 { helperToRemove = nil } }
-            ), presenting: helperToRemove) { kind in
-                Button("Let it stay", role: .cancel) {}
-                Button("Move it anyway", role: .destructive) { moveAway(kind) }
-            } message: { kind in
-                Text(Self.helperReason(kind))
+            .task(id: bugSpeech?.id) {
+                // Thanks, hints and the like go away by themselves; questions wait for an answer.
+                guard let speech = bugSpeech, let lasts = speech.lasts else { return }
+                try? await Task.sleep(for: .seconds(lasts))
+                guard !Task.isCancelled, bugSpeech?.id == speech.id else { return }
+                withAnimation { bugSpeech = nil }
+            }
+            .task(id: leaving?.id) {
+                guard let departure = leaving else { return }
+                try? await Task.sleep(for: .seconds(departure.lasts))
+                guard !Task.isCancelled, leaving?.id == departure.id else { return }
+                finishLeaving(departure)
             }
             .task(id: notice) {
                 guard notice != nil else { return }
@@ -397,7 +403,8 @@ struct GardenPlantDetailView: View {
         let groundInset = spriteSize * (6.0 / 80.0) *
             PlantSprite.squash(holes: plant.leafHoles) * cos(lean)
         return PlantWithBugs(plant: plant, droopy: thirsty, size: spriteSize, now: now,
-                      onDragOff: { kind in draggedOff(kind) },
+                      speech: bugSpeech, leaving: leaving?.kind,
+                      onLetGo: { kind, touch in letGo(kind, touch) },
                       onDragging: { draggingBug = $0 })
             .offset(y: groundInset)
             .frame(maxWidth: .infinity)
@@ -419,7 +426,7 @@ struct GardenPlantDetailView: View {
             .accessibilityLabel(closeupDescription(now: now))
             .accessibilityActions {
                 ForEach(plant.bugs(at: now)) { kind in
-                    Button("Move the \(kind.name.lowercased()) away") { draggedOff(kind) }
+                    Button("Move the \(kind.name.lowercased()) away") { letGo(kind, .draggedOff) }
                 }
             }
     }
@@ -432,42 +439,56 @@ struct GardenPlantDetailView: View {
         return text
     }
 
-    /// A bug was dragged off the plant. Caterpillars go; helper bugs ask first.
-    private func draggedOff(_ kind: BugKind) {
-        if kind == .caterpillar {
-            moveAway(kind)
-        } else {
-            helperToRemove = kind
+    /// A bug was tapped, or let go after a drag. Bugs talk back: dragged off the plant, a bug
+    /// says goodbye and leaves; tapped (or dragged only a little), it says what it does.
+    private func letGo(_ kind: BugKind, _ touch: BugTouch) {
+        guard kind != leaving?.kind else { return }
+        guard touch == .draggedOff else {
+            say(BugRules.tapLine(kind), by: kind, lasts: 3.5)
+            return
         }
-    }
-
-    private func moveAway(_ kind: BugKind) {
+        // It's off the plant straight away, even if the kid leaves before the goodbye ends.
         withAnimation(.spring(duration: 0.4)) {
             switch kind {
-            case .caterpillar:
-                plant.removeCaterpillar()
-                notice = "You moved the caterpillar away! The leaves grow back in \(BugRules.healText)."
-            case .ladybug:
-                plant.shooLadybug()
-                notice = "The ladybug flew away. Caterpillars might come back now."
-            case .bee, .butterfly:
-                plant.shooPollinator()
-                notice = "The \(kind.name.lowercased()) flew away."
+            case .caterpillar:     plant.removeCaterpillar()
+            case .ladybug:         plant.shooLadybug()
+            case .bee, .butterfly: plant.shooPollinator()
             }
+        }
+        if kind == .caterpillar {
+            notice = nil
+            leaving = BugDeparture(kind: kind, lasts: 4)
+            say(BugRules.caterpillarGoodbye, by: kind, lasts: nil)
+        } else {
+            leaving = BugDeparture(kind: kind, lasts: 1.6)
+            say(BugRules.helperGoodbye, by: kind, lasts: nil)
         }
     }
 
-    static func helperReason(_ kind: BugKind) -> String {
-        switch kind {
-        case .ladybug:
-            "Ladybugs are good for your garden! They eat tiny bug eggs, so caterpillars stay away. Try to let it stay."
-        case .bee:
-            "Bees are good for your garden! They carry pollen from flower to flower so plants can make seeds. Try to let it stay."
-        case .butterfly:
-            "Butterflies are good for your garden! They carry pollen from flower to flower so plants can make seeds. Try to let it stay."
-        case .caterpillar:
-            ""
+    /// The goodbye is over: the bug disappears. A caterpillar leaves a note about the leaves growing back.
+    private func finishLeaving(_ departure: BugDeparture) {
+        withAnimation(.spring(duration: 0.4)) {
+            leaving = nil
+            if bugSpeech?.kind == departure.kind { bugSpeech = nil }
+            if departure.kind == .caterpillar {
+                notice = "The leaves will grow back in \(BugRules.healText)."
+            }
         }
+        noticeIsWarning = false
+    }
+
+    /// A bug moved off the plant that's still saying goodbye for `lasts` seconds.
+    private struct BugDeparture: Equatable {
+        let kind: BugKind
+        let lasts: Double
+        let id = UUID()
+    }
+
+    private func say(_ text: String, by kind: BugKind, lasts: Double?) {
+        withAnimation(.spring(duration: 0.3)) {
+            bugSpeech = BugSpeech(kind: kind, text: text, lasts: lasts)
+        }
+        AccessibilityNotification.Announcement("\(kind.name): \(text)").post()
     }
 
     private var growthCard: some View {
@@ -515,7 +536,7 @@ struct GardenPlantDetailView: View {
             && !plant.hasLadybug(at: now) && !plant.isPollinated(at: now)
         return VStack(alignment: .leading, spacing: 12) {
                 if plant.hasCaterpillar {
-                    bugRow(.caterpillar, "A caterpillar is chewing holes in the leaves, so they're wilting and falling off. Chewed plants grow more slowly. Drag it off the plant up top to move it away.")
+                    bugRow(.caterpillar, "A caterpillar is chewing holes in the leaves, so they're wilting and falling off. Chewed plants grow more slowly.")
                 } else if let heal = plant.leavesHealDate {
                     bugRow(.caterpillar, "The caterpillar is gone! The chewed leaves grow back \(heal.formatted(.relative(presentation: .named))).")
                 }

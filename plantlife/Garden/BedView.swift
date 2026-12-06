@@ -411,7 +411,7 @@ struct BedView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            Text("Drag a bug onto a plant to invite it. To move a bug away, tap the plant and drag the bug off.")
+            Text("Drag a bug onto a plant to invite it.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

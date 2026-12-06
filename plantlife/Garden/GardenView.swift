@@ -364,7 +364,7 @@ struct GardenView: View {
             }
             Text(plants(in: areas[areaIndex]).isEmpty
                  ? "Plant something in this garden first, then drag a bug onto it."
-                 : "Drag a bug onto a plant to invite it. To move a bug away, tap the plant and drag the bug off.")
+                 : "Drag a bug onto a plant to invite it.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
