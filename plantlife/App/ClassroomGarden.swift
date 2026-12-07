@@ -2,10 +2,8 @@
 //  ClassroomGarden.swift
 //  plantlife
 //
-//  The classroom garden: each student brings ONE plant from their own garden.
-//  Everyone can see every plant, but only the owner can care for theirs (water it,
-//  move caterpillars) and answer its story questions. The owner can swap in a
-//  different plant, or move it back home, at any time.
+//  The classroom garden: each student brings one plant from their own garden.
+//  Everyone can see every plant, but only the owner can care for theirs (water it, move caterpillars) and answer its story questions. The owner can swap in a different plant, or move it back home, at any time.
 //
 //  How it works: the real plant stays on the owner's device (a `GardenPlant` whose
 //  `classroomCode` is the class code, so it's hidden from their home garden).
@@ -510,9 +508,16 @@ private struct ClassPlantSheet: View {
                 }
             }
             .background(Theme.background)
-            .navigationTitle("\(classPlant.ownerAvatar) \(classPlant.ownerNickname)'s \(classPlant.displayName)")
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("\(classPlant.ownerNickname)'s \(classPlant.displayName)")
+                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .offset(y: 6)   // a little lower in the bar
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }

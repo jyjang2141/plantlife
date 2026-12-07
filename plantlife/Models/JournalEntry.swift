@@ -71,3 +71,22 @@ struct JournalPost: Codable, Identifiable {
     let note: String
     let photoData: Data?
 }
+
+// MARK: - Journal page <-> garden plant
+
+extension GardenPlant {
+    /// The journal page saved for this plant: the one with its name found closest to when it was planted.
+    func journalEntry(in entries: [JournalEntry]) -> JournalEntry? {
+        entries
+            .filter { $0.name == name }
+            .min { abs($0.dateFound.timeIntervalSince(datePlanted)) < abs($1.dateFound.timeIntervalSince(datePlanted)) }
+    }
+}
+
+extension JournalEntry {
+    /// This page's plant in the garden (nil if it was never planted or was removed).
+    func gardenPlant(in plants: [GardenPlant], entries: [JournalEntry]) -> GardenPlant? {
+        guard plantedInGarden else { return nil }
+        return plants.first { $0.name == name && $0.journalEntry(in: entries)?.persistentModelID == persistentModelID }
+    }
+}

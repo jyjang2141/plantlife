@@ -19,6 +19,8 @@ struct JournalView: View {
 
     @Environment(\.modelContext) private var context
     @Query(sort: \JournalEntry.dateFound, order: .reverse) private var entries: [JournalEntry]
+    /// To show which journal plants have died in the garden.
+    @Query private var gardenPlants: [GardenPlant]
     @State private var searchText = ""
     @State private var showComparison = false
 
@@ -57,7 +59,8 @@ struct JournalView: View {
                         Section {
                             ForEach(filtered) { entry in
                                 NavigationLink(value: entry) {
-                                    JournalRow(entry: entry)
+                                    JournalRow(entry: entry,
+                                               gardenPlant: entry.gardenPlant(in: gardenPlants, entries: entries))
                                 }
                                 // The tour points at its practice plant (or the newest plant, if that's gone).
                                 .tutorialAnchor(entry.persistentModelID == tourEntryID ? .journalSampleRow : nil)
@@ -176,6 +179,8 @@ private struct JournalComparisonView: View {
 
 private struct JournalRow: View {
     let entry: JournalEntry
+    /// Its plant in the garden, if it was planted: dead plants get a "Died" line.
+    var gardenPlant: GardenPlant? = nil
 
     var body: some View {
         HStack(spacing: 14) {
@@ -205,6 +210,11 @@ private struct JournalRow: View {
                     Text("Ready to plant in your garden!")
                         .font(.subheadline)
                         .foregroundStyle(.green)
+                } else if let plant = gardenPlant, plant.isDead {
+                    Label(plant.causeOfDeath.map { "Died: " + $0.title.lowercased() } ?? "Died",
+                          systemImage: "leaf.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.brown)
                 } else if let scientific = entry.info?.scientificName, !scientific.isEmpty {
                     Text(scientific)
                         .font(.subheadline.italic())

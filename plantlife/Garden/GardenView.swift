@@ -210,9 +210,10 @@ struct GardenView: View {
             if !showing, tutorial.isShowing(.bugTray, .dragLadybug) { tutorial.go(to: .bugButton) }
         }
         .fullScreenCover(item: $selectedPlant) { plant in
-            GardenPlantDetailView(plant: plant) {
+            // Swipe left and right through the other plants in the same bed, oldest first.
+            GardenPlantPager(plants: plants(in: plant.plot), start: plant) { removed in
                 selectedPlant = nil
-                context.delete(plant)
+                context.delete(removed)
                 try? context.save()
             }
             // This screen covers the app, so it carries its own copy of the tour for the ladybug steps.
@@ -240,9 +241,9 @@ struct GardenView: View {
                 if showingBugs { tutorial.done(.bugButton) }
             } label: {
                 Image(systemName: "ladybug.fill").font(.title2)
-                    .foregroundStyle(showingBugs ? Color.white : Theme.alert)
+                    .foregroundStyle(showingBugs ? Color.white : Color.black)
                     .frame(width: 48, height: 48)
-                    .background(showingBugs ? Theme.alert : cream, in: Circle())
+                    .background(showingBugs ? Color.black : cream, in: Circle())
             }
             .accessibilityLabel(showingBugs ? "Hide bugs" : "Bugs")
             .tutorialAnchor(.bugButton)
@@ -634,7 +635,7 @@ private struct HangingGardenSign: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             Canvas { context, size in
-                let wood = Color(red: 0.79, green: 0.69, blue: 0.46)
+                let wood = Color(red: 0.87, green: 0.73, blue: 0.58)
                 let edge = Color(red: 0.39, green: 0.33, blue: 0.21)
                 var cord = Path()
                 cord.move(to: CGPoint(x: 16, y: 23))
@@ -666,7 +667,7 @@ private struct HangingGardenSign: View {
             .accessibilityHidden(true)
             Text(title)
                 .font(.system(.title2, design: .rounded).bold())
-                .foregroundStyle(Color(red: 0.22, green: 0.29, blue: 0.17))
+                .foregroundStyle(Color(red: 0.20, green: 0.13, blue: 0.07)   /* darker lettering */)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)

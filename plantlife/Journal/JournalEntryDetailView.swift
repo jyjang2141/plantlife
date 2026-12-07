@@ -8,6 +8,9 @@ struct JournalEntryDetailView: View {
     @Bindable var entry: JournalEntry
     @Environment(\.modelContext) private var context
     @Environment(\.goToGarden) private var goToGarden
+    /// To show whether this plant has died in the garden.
+    @Query private var gardenPlants: [GardenPlant]
+    @Query private var allEntries: [JournalEntry]
     @State private var saveFailed = false
     /// A second try at the bed question, for kids whose first guess was wrong.
     @State private var retryGuess: GardenPlot?
@@ -142,6 +145,9 @@ struct JournalEntryDetailView: View {
                     // photo, and the tour's scroll must find this one.
                 Text("Found on " + entry.dateFound.formatted(date: .long, time: .shortened))
                     .font(.footnote).foregroundStyle(.secondary)
+                if let plant = entry.gardenPlant(in: gardenPlants, entries: allEntries), plant.isDead {
+                    deathCard(plant)
+                }
                 // Until it's planted, the bed question and the "Plant it" button come first.
                 if !entry.plantedInGarden { terrainFeedback }
                 if let info = entry.info { PlantResultView(info: info) }
@@ -225,6 +231,29 @@ struct JournalEntryDetailView: View {
         .clipShape(Theme.cardShape)
         .id(TutorialAnchor.notesField)
         .tutorialAnchor(.notesField)
+    }
+
+    /// Shown when this plant has died in the garden.
+    private func deathCard(_ plant: GardenPlant) -> some View {
+        VStack(spacing: 6) {
+            Label("\(plant.displayName) has died", systemImage: "leaf.fill")
+                .font(.headline)
+                .foregroundStyle(.brown)
+            if let cause = plant.causeOfDeath {
+                Text(cause.explanation(for: plant.displayName))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            if let diedAt = plant.diedAt {
+                Text("Died " + diedAt.formatted(date: .long, time: .omitted))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(Theme.card).clipShape(Theme.cardShape)
     }
 
     /// The kid's answers from before the reveal, shown read-only.

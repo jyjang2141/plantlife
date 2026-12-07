@@ -19,6 +19,8 @@ struct GardenPlantDetailView: View {
     var onChangePlant: (() -> Void)? = nil
     /// Classroom only: false when there's no other living plant at home to swap in.
     var canChangePlant = true
+    /// Set by GardenPlantPager: true while a bug or the watering can is being dragged.
+    var pagingLocked: Binding<Bool>? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -97,9 +99,7 @@ struct GardenPlantDetailView: View {
 
     /// The journal page saved at the same moment this plant was planted.
     private var journalEntry: JournalEntry? {
-        journalEntries
-            .filter { $0.name == plant.name }
-            .min { abs($0.dateFound.timeIntervalSince(plant.datePlanted)) < abs($1.dateFound.timeIntervalSince(plant.datePlanted)) }
+        plant.journalEntry(in: journalEntries)
     }
 
     var body: some View {
@@ -109,6 +109,13 @@ struct GardenPlantDetailView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     ScrollView {
                         VStack(spacing: 18) {
+                            // A nicknamed plant shows what kind of plant it is, under the name in the bar.
+                            if plant.hasNickname {
+                                Text(plant.name)
+                                    .font(.title3.italic())
+                                    .foregroundStyle(.gray)
+                                    .lineLimit(1)
+                            }
                             // In the class garden, the story sits right under the plant's name.
                             if inClassroom {
                                 storyButton
@@ -117,7 +124,7 @@ struct GardenPlantDetailView: View {
                                     .tint(Theme.leaf)
                             }
                             // A little smaller in the class garden, to make room for the class buttons.
-                            header(now: timeline.date, careHeight: viewport.size.height * (inClassroom ? 0.62 : 0.73))
+                            header(now: timeline.date, careHeight: viewport.size.height * (inClassroom ? 0.62 : 0.73) + 12)
                                 .zIndex(1)   // a dragged bug stays on top of the cards below
                             growthCard
                             careCard(now: timeline.date)
@@ -127,7 +134,9 @@ struct GardenPlantDetailView: View {
                             statsCard
                             actions
                         }
-                        .padding(20)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 20)
+                        .padding(.top, 8)   // the plant box starts closer to the name
                     }
                     .scrollDisabled(draggingBug || canPoint != nil)
                 }
@@ -136,13 +145,9 @@ struct GardenPlantDetailView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Image(systemName: inClassroom ? "person.3.fill" : plant.plot.symbol)
-                        .foregroundStyle(inClassroom ? Theme.leaf : plant.plot.tint)
-                        .accessibilityLabel(inClassroom ? "In the class garden" : "Garden: " + plant.plot.title)
-                }
                 ToolbarItem(placement: .principal) {
                     nameTag
+                        .offset(y: 8) 
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -195,6 +200,8 @@ struct GardenPlantDetailView: View {
         .presentationDetents([.large], selection: $detent)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(draggingBug || canPoint != nil)
+        // Tells GardenPlantPager to stop paging while a bug or the watering can is being dragged.
+        .onChange(of: draggingBug || canPoint != nil) { _, busy in pagingLocked?.wrappedValue = busy }
     }
 
     // MARK: Pieces
@@ -292,20 +299,11 @@ struct GardenPlantDetailView: View {
             newName = plant.nickname
             renaming = true
         } label: {
-            VStack(spacing: 1) {
-                Label(plant.displayName, systemImage: "pencil")
-                    .labelStyle(NameTagLabelStyle())
-                    .font(.system(.headline, design: .rounded).bold())
-                    .lineLimit(1)
-                    .fixedSize(horizontal: false, vertical: true)
-                if plant.hasNickname {
-                    Text(plant.name)
-                        .font(.caption.italic())
-                        .foregroundStyle(.gray)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-            }
+            Label(plant.displayName, systemImage: "pencil")
+                .labelStyle(NameTagLabelStyle())
+                .font(.system(size: 25, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(plant.displayName). Change name")
@@ -791,7 +789,7 @@ private struct NameTagLabelStyle: LabelStyle {
         HStack(spacing: 6) {
             configuration.title
             configuration.icon
-                .font(.subheadline)
+                .font(.title2)
                 .foregroundStyle(.secondary)
         }
     }
