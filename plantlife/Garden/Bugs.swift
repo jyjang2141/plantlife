@@ -426,7 +426,12 @@ struct PlantWithBugs: View {
                     .contentShape(Rectangle().inset(by: -10))
                     .position(Self.perch(kind, on: plant, droopy: droopy, size: size))
                     .offset(offsets[kind] ?? .zero)
-                    .onTapGesture { if kind != leaving { onLetGo?(kind, .tap) } }
+                    .onTapGesture {
+                        if kind != leaving {
+                            BugSounds.shared.play(kind)
+                            onLetGo?(kind, .tap)
+                        }
+                    }
                     .highPriorityGesture(dragGesture(kind))
                     .onDisappear { offsets[kind] = nil }
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
@@ -470,7 +475,10 @@ struct PlantWithBugs: View {
         DragGesture(minimumDistance: 1, coordinateSpace: .global)
             .onChanged { value in
                 guard kind != leaving else { return }
-                if offsets[kind] == nil { onDragging?(true) }
+                if offsets[kind] == nil {
+                    BugSounds.shared.play(kind)
+                    onDragging?(true)
+                }
                 offsets[kind] = value.translation
             }
             .onEnded { value in

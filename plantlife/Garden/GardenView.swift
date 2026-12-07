@@ -1,7 +1,12 @@
 import SwiftUI
 import SwiftData
+import AVFAudio
+import Combine
 
 struct GardenView: View {
+    @StateObject private var ambience = GardenAmbience()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var audioInterrupted = false
     @Binding var selectedTab: Int
     @Environment(\.modelContext) private var context
     @Query(sort: \GardenPlant.datePlanted) private var allPlants: [GardenPlant]
@@ -136,6 +141,38 @@ struct GardenView: View {
                          currentArea == 2 ? Color(red: 0.73, green: 0.82, blue: 0.75) :
                          Color(red: 0.83, green: 0.90, blue: 0.75)).ignoresSafeArea())
         }
+        .onAppear { updateAmbience() }
+        .onDisappear {
+            ambience.pause()
+            BugSounds.shared.cancelIntroduction()
+        }
+        .onChange(of: selectedTab) { updateAmbience() }
+        .onChange(of: currentArea) { _, area in
+            // Scroll position can briefly be nil between pages; keep the current track then.
+            if area != nil { updateAmbience() }
+        }
+        .onChange(of: scenePhase) {
+            updateAmbience()
+            if scenePhase != .active { BugSounds.shared.stopAll() }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: AVAudioSession.didBecomeInactiveNotification,
+            object: AVAudioSession.sharedInstance()
+        ).receive(on: RunLoop.main)) { _ in
+            BugSounds.shared.stopAll()
+            audioInterrupted = true
+            ambience.pause()
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: AVAudioSession.resumptionRecommendationNotification,
+            object: AVAudioSession.sharedInstance()
+        ).receive(on: RunLoop.main)) { notification in
+            guard let context = notification.userInfo?[AVAudioSession.resumptionContextKey]
+                    as? AVAudioSession.ResumptionContext else { return }
+            audioInterrupted = context.recommendation != .shouldResume
+            // Only resume if the garden is visible and the app is active.
+            updateAmbience()
+        }
         // Plants get thirsty, and caterpillars come and chew, on their own.
         .task(id: selectedTab) {
             guard selectedTab == 0 else { return }
@@ -207,7 +244,15 @@ struct GardenView: View {
         }
         // Closed the tray during the bug steps? Point at the ladybug button again.
         .onChange(of: showingBugs) { _, showing in
+            if showing, selectedTab == 0, scenePhase == .active {
+                BugSounds.shared.introduceTray()
+            } else {
+                BugSounds.shared.cancelIntroduction()
+            }
             if !showing, tutorial.isShowing(.bugTray, .dragLadybug) { tutorial.go(to: .bugButton) }
+        }
+        .onChange(of: selectedTab) {
+            if selectedTab != 0 { BugSounds.shared.cancelIntroduction() }
         }
         .fullScreenCover(item: $selectedPlant) { plant in
             // Swipe left and right through the other plants in the same bed, oldest first.
@@ -224,6 +269,14 @@ struct GardenView: View {
             .onAppear { tutorial.coverIsUp = true }
             .onDisappear { tutorial.coverIsUp = false }
         }
+    }
+
+    private func updateAmbience() {
+        guard selectedTab == 0, scenePhase == .active, !audioInterrupted else {
+            ambience.pause()
+            return
+        }
+        ambience.play(areas[min(2, max(0, currentArea ?? initialArea))])
     }
 
     // MARK: Top and bottom controls
@@ -411,6 +464,7 @@ struct GardenView: View {
     private func bugDrag(_ kind: BugKind, size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("garden"))
             .onChanged { value in
+                if draggedBug == nil { BugSounds.shared.play(kind) }
                 draggedBug = kind
                 bugPoint = value.location
                 bugTarget = plant(at: value.location, size: size)?.persistentModelID

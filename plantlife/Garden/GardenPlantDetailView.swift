@@ -425,7 +425,10 @@ struct GardenPlantDetailView: View {
             .accessibilityLabel(closeupDescription(now: now))
             .accessibilityActions {
                 ForEach(plant.bugs(at: now)) { kind in
-                    Button("Move the \(kind.name.lowercased()) away") { letGo(kind, .draggedOff) }
+                    Button("Move the \(kind.name.lowercased()) away") {
+                        BugSounds.shared.play(kind)
+                        letGo(kind, .draggedOff)
+                    }
                 }
             }
     }
