@@ -21,6 +21,9 @@ struct GardenPlantDetailView: View {
     var canChangePlant = true
     /// Set by GardenPlantPager: true while a bug or the watering can is being dragged.
     var pagingLocked: Binding<Bool>? = nil
+    /// Set by GardenPlantPager: go to the plant before or after this one in the bed. Nil hides that arrow.
+    var onPrevious: (() -> Void)? = nil
+    var onNext: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -319,6 +322,11 @@ struct GardenPlantDetailView: View {
             GeometryReader { geometry in
                 ZStack(alignment: .top) {
                     closeup(now: now, thirsty: thirsty, size: geometry.size)
+                    pageArrows
+                        .frame(maxHeight: .infinity)
+                        .offset(y: -geometry.size.height * 0.05)
+                        // Above the plant, below the watering can.
+                        .zIndex(1.5)
                     // The can is always there, so kids have to decide when it's time to water.
                     if !plant.isDead {
                         let point = canPoint ?? CGPoint(x: geometry.size.width * 0.84, y: geometry.size.height * 0.88)
@@ -389,6 +397,33 @@ struct GardenPlantDetailView: View {
         isWatering = false
         wateringProgress = 0
         canPoint = nil
+    }
+
+    /// Arrows on either side of the close-up that page to the neighbouring plants, like a swipe.
+    private var pageArrows: some View {
+        HStack {
+            if let onPrevious {
+                pageArrow("chevron.left", label: "Previous plant", action: onPrevious)
+            }
+            Spacer()
+            if let onNext {
+                pageArrow("chevron.right", label: "Next plant", action: onNext)
+            }
+        }
+        .padding(.horizontal, 10)
+        .disabled(draggingBug || canPoint != nil)
+    }
+
+    private func pageArrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(Theme.leaf)
+                .frame(width: 44, height: 44)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     /// The plant up close, standing in its soil, with its bugs on it. Kids drag bugs off to move them away.

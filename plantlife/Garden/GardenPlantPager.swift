@@ -2,7 +2,7 @@
 //  GardenPlantPager.swift
 //  plantlife
 //
-//  The plant closeup, with a swipe left or right to the next plant in the same bed.
+//  The plant closeup, with a swipe left or right (or the arrow buttons) to the next plant in the same bed.
 //
 
 import SwiftUI
@@ -29,8 +29,10 @@ struct GardenPlantPager: View {
         GeometryReader { geometry in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
-                    ForEach(plants) { plant in
-                        GardenPlantDetailView(plant: plant, onRemove: { onRemove(plant) }, pagingLocked: $busy)
+                    ForEach(Array(plants.enumerated()), id: \.element.persistentModelID) { index, plant in
+                        GardenPlantDetailView(plant: plant, onRemove: { onRemove(plant) }, pagingLocked: $busy,
+                                              onPrevious: index > 0 ? { go(to: index - 1) } : nil,
+                                              onNext: index < plants.count - 1 ? { go(to: index + 1) } : nil)
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .id(plant.persistentModelID)
                     }
@@ -45,5 +47,11 @@ struct GardenPlantPager: View {
             .scrollDisabled(busy || plants.count < 2)
         }
         .background(Theme.background)
+    }
+
+    /// The arrow buttons slide to a neighbouring plant, the same as a swipe.
+    private func go(to index: Int) {
+        guard plants.indices.contains(index) else { return }
+        withAnimation { current = plants[index].persistentModelID }
     }
 }
